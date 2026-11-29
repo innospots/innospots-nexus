@@ -19,7 +19,7 @@
 
 - 同一资源 `(kind, metadata.name)` 由高优先级来源整资源覆盖低优先级。
 - 同一来源内重复定义直接失败，并报出文件与行号。
-- `runtime.yaml` 只提供运行参数（日志、并发、文件限制），不覆盖进程绑定参数。
+- `runtime.yaml` 只提供运行参数（日志、并发、文件限制），不覆盖 SDK 初始化参数。
 
 ### 2.1 `ConfigSource` 接口
 
@@ -95,7 +95,7 @@ spec:
 - `apiVersion` 固定 `nexus.ai/v1`。
 - `metadata.name` 只允许 `[a-z0-9][a-z0-9._-]*`，在同类资源内唯一。
 - `spec.enabled=false` 时资源保留在配置快照中，但不进入运行时注册表。
-- 未知字段默认拒绝（strict schema），避免拼写错误静默生效。
+- 未知 `kind` 与未知资源引用会失败；当前对未知字段采用宽松解析（忽略，不报错）。
 
 ## 5. Runtime
 
@@ -155,7 +155,7 @@ spec:
 | `type` | 是 | `openai` / `anthropic` / `google` / `deepseek` / `openrouter` / `openai-compatible` |
 | `baseUrl` | 否 | 自定义网关或区域端点 |
 | `apiKey.fromEnv` | 二选一 | 从 `<dataDir>/secrets.env` 或 `NEXUS_AI_` 变量读取 |
-| `apiKey.secretRef` | 二选一 | 指向 `<dataDir>/secrets/<name>.enc` |
+| `apiKey.secretRef` | 二选一 | 按名称从 `<dataDir>/secrets.env` 或 `NEXUS_AI_` 变量读取 |
 | `headers` | 否 | 附加请求头，不含密钥 |
 | `enabled` | 否 | 默认 true |
 
@@ -633,17 +633,18 @@ spec:
 
 1. `<dataDir>/secrets.env`（dotenv，0600）；
 2. 进程环境中 `NEXUS_AI_` 前缀变量；
-3. 找不到则启动校验失败。
+3. 找不到则在模型解析时失败（`missing secret <name>`）。
 
 不会读取宿主 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 等。
 
 `headers` 中的 `${VAR}` 也按同样规则解析（如 MCP 的 `Authorization: Bearer ${DOCS_TOKEN}`）；
-未解析的占位符直接导致配置校验失败。
+未解析的占位符在工具/MCP 初始化时直接失败。
 
 ### 13.2 `secretRef`
 
-- 指向 `<dataDir>/secrets/<name>.enc`。
-- AES-256-GCM；主密钥来自 `NEXUS_AI_MASTER_KEY` 或 `<dataDir>/master.key`。
+- 与 `fromEnv` 使用同一受控来源：`<dataDir>/secrets.env` 或 `NEXUS_AI_` 变量。
+- `secretRef: internal-gateway` 等价于读取名为 `internal-gateway` 的键。
+- 不读取单独加密文件，也不使用主密钥。
 - 由部署工具/密钥管理系统写入，不通过运行时 API。
 
 ### 13.3 明文检查
@@ -653,38 +654,26 @@ spec:
 
 ## 14. 重载
 
-触发方式：
+当前 SDK **不内置配置重载**：
 
-- `fs.watch` 监听 `configDir`，500ms 防抖；
-- `SIGHUP`；
-- `--no-watch` 时只接受 SIGHUP。
+- `createNexusAi` 启动时加载一次不可变快照；
+- 配置变更需要重启宿主进程，或重新创建 SDK 实例；
+- `fs.watch` / `SIGHUP` 重载为后续能力。
 
-流程：
-
-```text
-load all sources
-  → parse + strict validate
-  → merge by identity
-  → build immutable snapshot
-  → success: swap snapshot + update configVersion
-  → failure: keep old snapshot + log error
-```
-
-- 进行中的 run 固定使用启动时快照。
-- 重载失败不影响正在运行的服务；宿主应将 `configVersion` 与错误暴露到自身健康检查。
+进行中的 run 固定使用启动时快照。
 
 ## 15. 错误分类
 
 | 错误 | 处理 |
 |------|------|
 | 文件不存在 | `configDir` 可空；单文件缺失不报错 |
-| YAML 语法错误 | 启动/重载失败，报文件与行号 |
-| 未知字段 | 失败（strict） |
+| YAML 语法错误 | 加载失败，报文件与行号 |
+| 未知 `kind` / 未知引用 | 失败 |
 | 同来源重复资源 | 失败 |
 | Provider/Model 引用不存在 | 失败 |
 | AgentProfile 引用未知工具/FileRoot | 失败 |
 | 明文密钥 | 失败 |
-| ConfigSource HTTP 失败 | 按配置回退本地或失败 |
+| ConfigSource HTTP 失败 | 直接失败；回退策略由宿主提供 |
 
 ## 16. 测试要点
 
@@ -692,6 +681,5 @@ load all sources
 - ConfigSource 覆盖本地；同来源重复报错。
 - `enabled=false` 不注册。
 - 密钥 `fromEnv` / `secretRef`，明文拒绝。
-- 重载失败保留旧快照。
-- AgentProfile/Tool/FileRoot 引用完整性校验。
+- 引用完整性校验。
 - 路径逃逸与符号链接拒绝。

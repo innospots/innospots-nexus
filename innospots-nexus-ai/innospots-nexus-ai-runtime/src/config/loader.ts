@@ -312,7 +312,7 @@ function buildSnapshot(documents: LoadedDocument[], sources: string[], options: 
         break;
       case "Provider":
         providers.set(name, {
-          name, type: spec.type, baseUrl: spec.baseUrl, apiKey: spec.apiKey,
+          name, type: spec.type, baseUrl: spec.baseUrl, apiKey: parseApiKey(spec.apiKey, entry.source),
           headers: spec.headers ?? {}, enabled, source: entry.source,
         });
         break;
@@ -486,8 +486,30 @@ function renderTemplate(template: PromptTemplateDef, vars: Record<string, string
   });
 }
 
-function loadSkill(source: string, path: string, includes: string[], maxBytes: number, configDir: string, allowSymlinks: boolean): string {
-  const root = resolveRelative(source, path, configDir);
+function parseApiKey(value: unknown, source: string): ProviderDef["apiKey"] {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`${source}: plaintext apiKey is not allowed`);
+  }
+  const record = value as Record<string, unknown>;
+  const fromEnv = record.fromEnv;
+  const secretRef = record.secretRef;
+  if (fromEnv !== undefined && typeof fromEnv !== "string") {
+    throw new Error(`${source}: apiKey.fromEnv must be a string`);
+  }
+  if (secretRef !== undefined && typeof secretRef !== "string") {
+    throw new Error(`${source}: apiKey.secretRef must be a string`);
+  }
+  if (fromEnv && secretRef) {
+    throw new Error(`${source}: apiKey must use either fromEnv or secretRef, not both`);
+  }
+  return {
+    ...(fromEnv ? { fromEnv } : {}),
+    ...(secretRef ? { secretRef } : {}),
+  };
+}
+
+function loadSkill(source: string, path: string, includes: string[], maxBytes: number, configDir: string, allowSymlinks: boolean): string {  const root = resolveRelative(source, path, configDir);
   const files = walkAll(root);
   const selected = new Set<string>();
   for (const pattern of includes) {

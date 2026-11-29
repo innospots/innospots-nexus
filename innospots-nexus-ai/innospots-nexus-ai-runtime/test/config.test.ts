@@ -59,4 +59,17 @@ describe("config loader", () => {
       cleanup();
     }
   });
+
+  it("rejects plaintext apiKey", async () => {
+    const { dir, cleanup } = tempDir();
+    try {
+      writeConfig(dir, {
+        "runtime.yaml": "kind: Runtime\nmetadata: {name: default}\nspec: {}\n",
+        "conf.d/provider.yaml": "kind: Provider\nmetadata: {name: p}\nspec: {type: openai, apiKey: sk-test}\n",
+      });
+      await expect(loadConfig({ configDir: dir, allowSymlinks: false })).rejects.toThrow(/plaintext apiKey/);
+    } finally {
+      cleanup();
+    }
+  });
 });

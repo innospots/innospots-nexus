@@ -15,6 +15,27 @@ console/API **同一 JVM** 内完成进程内调用，不经过 HTTP loopback。
 
 > 本文是在一轮 `grill-me` 之后修订的版本；已确认的决策见 §3，仍未闭合的问题见 §16。
 
+## 1.1 实现状态（2026-11-29）
+
+| 能力 | 状态 |
+|------|------|
+| console `@McpTool` 注解 | 已实现 |
+| `EndpointGrantManager.resolveMethod` | 已实现 |
+| `McpToolCatalog` / `Assembler` | 已实现 |
+| 注解/类型 schema（`inputSchema` / `outputSchema`） | 已实现 |
+| `McpEndpoint`：`initialize` / `tools/list` / `tools/call`（`2025-11-25`） | 已实现 |
+| `McpToolAuthorizer`（复用 console authorizer） | 已实现 |
+| `McpOperationRegistry` 进程内调用 | 已实现 |
+| `McpEndpointTest` / `McpProtocolServiceTest` / schema/catalog tests | 已实现 |
+| `2026-07-28` 无状态模式 | 计划（P2） |
+| 工具访问审计 / 限流 / 并发 / 超时执行 | 计划（P2） |
+| `mcp.access` catalog 资源 | 计划（P2，当前 `/mcp` 用 `ignorePermission=true`） |
+| `McpStatusCode` / metrics | 计划（P2） |
+| Spring/Quarkus 属性绑定与示例装配 | 计划（当前由宿主手动构造 `McpServerConfig`） |
+| 配置重载 / catalog 热替换 | 计划（当前启动期构建） |
+
+因此：**协议与调用主链路已对齐代码；P2 项在文档中已显式标记，不应当作已实现能力。**
+
 ## 2. 背景与目标
 
 ### 2.1 现状
@@ -615,7 +636,7 @@ if T 是 TypeVariable / Object / 无法解析:
 3. 对每个候选读取 @McpTool、方法签名、@Schema 注解
 4. 生成 inputSchema / outputSchema（无法解析输出类型时 warn）
 5. 校验：name 唯一、inputSchema 合法、调用目标可解析
-6. 失败 → /mcp 返回 503 catalog_invalid；成功 → READY
+6. 失败 → 宿主启动失败或健康检查 DOWN；不提供运行期 503 切换
 ```
 
 宿主必须在 `EndpointGrantManager` 完成资源注册**之后**再创建 `McpServer`
@@ -776,23 +797,24 @@ public Response handle(...) { ... }
 - `/mcp` 自身、健康检查、OpenAPI、认证端点永不暴露。
 - 文件下载、multipart、业务 SSE 流不暴露。
 
-### 10.5 审计
+### 10.5 审计（P2 计划）
 
-- 内层 endpoint 的 `@EndpointGrant(auditLog=true)` 照常记录真实业务操作。
-- `/mcp` 端点本身不重复记录业务审计；单独记录**工具访问审计**：
-  - 时间、调用者、workspace、tool name、是否允许、耗时、结果码、requestId；
-  - 不记录完整参数正文；按 `recordArgs` 规则采样或摘要。
-- 授权失败、tool 禁用、schema 校验失败也要记录。
+- 内层 endpoint 的 `@EndpointGrant(auditLog=true)` 仍由 console 过滤器记录真实业务操作。
+- `/mcp` 端点当前 `auditLog=false`；独立的**工具访问审计**（tool/allow/耗时）尚未实现。
+- 授权失败、tool 禁用、schema 校验失败也需在 P2 纳入审计。
 
 ### 10.6 限流与体积
 
-| 限制 | 默认 | 行为 |
+**已实现**：请求体上限、响应截断。
+**P2 计划**：单 tool 超时、全局并发、每用户每分钟调用上限。
+
+| 限制 | 默认 | 状态 |
 |------|------|------|
-| 请求体 | 1 MiB | `413` / `-32600` |
-| 响应体 | 256 KiB | 截断并标记 `truncated=true` |
-| 单 tool 超时 | 10s | `isError` |
-| 全局并发 | 16 | `429` / `isError` |
-| 每用户每分钟 | 60 | `429` |
+| 请求体 | 1 MiB | 已实现 |
+| 响应体 | 256 KiB（截断） | 已实现 |
+| 单 tool 超时 | 10s | 计划 |
+| 全局并发 | 16 | 计划 |
+| 每用户每分钟 | 60 | 计划 |
 
 ### 10.7 注入与信任
 
@@ -838,17 +860,21 @@ nexus:
 | `tools.exclude` | 始终排除 |
 | `tools.public-tools` | 允许 `publicAccess=true` 的匿名 endpoint |
 | `tools.strict-output-schema` | 输出类型无法解析时启动失败，而不是 warn |
-| `protocol.modern-enabled` | 启用 `2026-07-28` 无状态模式 |
+| `protocol.modern-enabled` | 启用 `2026-07-28` 无状态模式（P2，当前未实现） |
+
+当前 `McpServerConfig` 由宿主手动构造；上述 YAML 键尚未接入 Spring/Quarkus 属性绑定。
 
 ### 11.3 重载
 
-- 配置文件变更或 `SIGHUP` 触发重建目录；
-- 重建失败保留旧快照，并记录诊断；
-- endpoint 元数据变化需要重启。
+当前实现为**启动期构建目录**：
 
-## 12. 错误与状态码
+- 配置变更 / endpoint 元数据变化需要重启宿主；
+- 运行期 catalog 热替换、`SIGHUP` 重载为 P2 计划。
 
-新增 `McpStatusCode`（`module = "MCP"`），沿用仓库 `StatusCode` 风格：
+## 12. 错误与状态码（P2 计划）
+
+`McpStatusCode` 尚未落地；当前错误以 `isError` + 文本或 JSON-RPC 错误码表达。
+目标形态如下（`module = "MCP"`，沿用仓库 `StatusCode` 风格）：
 
 | 码 | 含义 |
 |----|------|
@@ -876,7 +902,9 @@ nexus:
 }
 ```
 
-## 13. 可观测性
+## 13. 可观测性（P2 计划）
+
+当前仅通过 SLF4J 输出 schema/执行 WARN；指标与结构化访问日志为 P2 目标。
 
 - 日志字段：`requestId`、`tool`、`user`、`workspace`、`allowed`、`status`、`durationMs`、`errorCode`。
 - schema 解析 WARN：
@@ -909,7 +937,7 @@ nexus:
 | 阶段 | 内容 | 退出条件 |
 |------|------|----------|
 | P0 | 模块拆分与契约 | 父模块 + runtime SDK + mcp 编译通过 |
-| P1 | 基线协议 + 只读工具 + Operation Registry | pi agent 能 `initialize`、列出并调用只读工具 |
+| P1 | 基线协议 + 只读工具 + Operation Registry | 协议/端点测试通过；pi agent 实际联调待执行 |
 | P2 | 写工具 + 审计 + 限流 + `2026-07-28` 模式 | 审计可查，越权测试通过，新客户端可用 |
 | P3 | 其他框架适配、resources/prompts | 跨框架一致 |
 

@@ -11,6 +11,21 @@
 
 本文定义 AI 能力的 SDK 形态。**不再有独立 Node 服务、Java proxy、supervisor 或 `/ai/**` 反向代理**。
 
+## 1.1 实现状态（2026-11-29）
+
+| 能力 | 状态 |
+|------|------|
+| `createNexusAi` / `NexusAi` SDK | 已实现 |
+| File / Http / Static ConfigSource | 已实现 |
+| SessionStore（JSONL） | 已实现 |
+| RunManager（Agent / 事件 / 取消） | 已实现 |
+| ModelRegistry / HTTP / MCP / 文件工具 | 已实现 |
+| Shell BFF 参考实现（`src/backend/ai` + `/api/ai`） | 已实现（示例） |
+| Shell `matchedUrls` + page-access 授权 | 已实现（示例 + 后端端点） |
+| SDK 单测 / 类型检查 / 构建 | 已实现 |
+| 配置热重载 / fs.watch / SIGHUP | 未实现（需重启或重建实例） |
+| Shell `pnpm typecheck`（本环境） | 未执行（缺 node_modules） |
+
 ## 2. 背景
 
 原方案由 Java `innospots-nexus-ai-proxy` 管理独立 Node 进程，并透明代理 `/ai/**`。
