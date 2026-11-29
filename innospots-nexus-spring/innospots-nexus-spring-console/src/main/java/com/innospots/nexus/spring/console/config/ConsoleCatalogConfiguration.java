@@ -11,6 +11,8 @@ import com.innospots.nexus.console.catalog.dao.ConsoleCatalogResourceDao;
 import com.innospots.nexus.console.catalog.endpoint.ConsoleCatalogEndpoint;
 import com.innospots.nexus.console.catalog.service.ConsoleCatalogService;
 import com.innospots.nexus.console.catalog.service.ConsoleCatalogSyncService;
+import com.innospots.nexus.console.module.endpoint.ModuleMatchedUrlEndpoint;
+import com.innospots.nexus.console.module.service.ModuleMatchedUrlService;
 import com.innospots.nexus.core.endpoint.grant.EndpointGrantManager;
 import com.innospots.nexus.console.sitemap.loader.SitemapConfigLoader;
 import com.innospots.nexus.console.sitemap.parser.SitemapYamlParser;
@@ -72,5 +74,16 @@ public class ConsoleCatalogConfiguration {
             ConsoleCatalogService catalogService,
             ConsoleCatalogSyncService syncService) {
         return new ConsoleCatalogEndpoint(catalogService, syncService);
+    }
+
+    @Bean
+    ModuleMatchedUrlService moduleMatchedUrlService(ConsoleContributionCatalog contributionCatalog) {
+        return new ModuleMatchedUrlService(contributionCatalog);
+    }
+
+    @Bean
+    @Lazy
+    ModuleMatchedUrlEndpoint moduleMatchedUrlEndpoint(ModuleMatchedUrlService service) {
+        return new ModuleMatchedUrlEndpoint(service);
     }
 }

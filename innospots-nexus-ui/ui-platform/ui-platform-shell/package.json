@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@innospots/nexus-ai-runtime": "file:../../../innospots-nexus-ai/innospots-nexus-ai-runtime",
     "@innospots/ui-platform-app": "file:../ui-platform-app/innospots-ui-platform-app-0.1.0.tgz",
     "@pactor-app/blocks": "1.72.0",
     "@pactor-app/core": "1.72.0",

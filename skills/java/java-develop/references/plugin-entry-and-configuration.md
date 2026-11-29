@@ -79,6 +79,8 @@ spec:
             zh-CN: 报表管理。
           entryPageKey: reports-reports-main
           icon: chart
+          matchedUrls:
+            - /api/ai/**
           viewGroups:
             - group: view
               label:
@@ -224,6 +226,8 @@ ConsoleContributeNode module = ConsoleContributeNode.module(
 - MENU 没有 `moduleKey`，必须有 `entryPageKey`；当前叶子 MENU 不再挂子节点。
 - `domainKey` / `moduleKey` / `group` / `entryPageKey` 使用小写 kebab-case。
 - 省略 `viewGroups` / `operationGroups` 时分别默认为 `view` / `operate`。
+- `matchedUrls` 可选，默认空；每项以 `/` 开头，支持 `*`（单段）与 `**`（任意后缀），
+  用于 Shell BFF 判定请求 URL 归属的 MODULE。
 - 显式声明分组时，`viewGroups` 必须包含 `view`，`operationGroups` 必须包含
   `operate`；每个 group 都必须有非空 i18n `label`。
 - 自定义 `operationGroups` 只有与 endpoint 的 `@EndpointGrant.group` 同名时，才能让

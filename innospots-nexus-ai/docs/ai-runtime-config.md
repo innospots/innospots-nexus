@@ -13,7 +13,7 @@
 
 | 优先级 | 来源 | 说明 |
 |--------|------|------|
-| 高 | `ConfigSource` 接口 | 宿主注入，或 `NEXUS_AI_CONFIG_URL` 拉取 |
+| 高 | `ConfigSource` 接口 | 宿主通过 `createNexusAi({ configUrl })` 注入 |
 | 低 | 本地 YAML | `<configDir>/runtime.yaml` + `<configDir>/conf.d/**/*.yaml` |
 | 最低 | 内置默认 | 代码默认值，仅用于缺省 |
 
@@ -36,7 +36,7 @@ interface ConfigSource {
 | 实现 | priority | 说明 |
 |------|----------|------|
 | `FileConfigSource` | 0 | 本地 `configDir` |
-| `HttpConfigSource` | 100 | `--config-url` / `NEXUS_AI_CONFIG_URL` |
+| `HttpConfigSource` | 100 | `createNexusAi({ configUrl })` |
 | `StaticConfigSource` | 200 | 宿主/测试注入 |
 
 **HTTP 接口契约**：
@@ -130,8 +130,8 @@ spec:
     - ".kube/**"
 ```
 
-进程绑定参数（`host`、`port`、`dataDir`、`configDir`、`readyFile`）由 CLI/环境变量提供，
-不在 `Runtime` YAML 中重复定义。
+SDK 运行参数（`dataDir`、`configDir`、`configUrl`）由宿主通过
+`createNexusAi(options)` 提供，不在 `Runtime` YAML 中重复定义。
 
 ## 6. Provider
 
@@ -671,7 +671,7 @@ load all sources
 ```
 
 - 进行中的 run 固定使用启动时快照。
-- 重载失败不影响正在运行的服务，但 `/v1/health` 标记 config 检查失败。
+- 重载失败不影响正在运行的服务；宿主应将 `configVersion` 与错误暴露到自身健康检查。
 
 ## 15. 错误分类
 

@@ -44,6 +44,8 @@ spec:
             zh-CN: 报表
             en-US: Reports
           orderIndex: 10
+          matchedUrls:
+            - /api/ai/**
           viewGroups:
             - group: default
               label:
@@ -103,7 +105,7 @@ spec:
 | 层级 | 规则 |
 |------|------|
 | 扩展根 | `domainKey` + 非空 `modules[]`；无 `moduleKey`；`entryPageKey` 为空 |
-| MODULE | 必须有 `moduleKey`；有 `entryPageKey` 或非空 `children`，二者不能同时存在 |
+| MODULE | 必须有 `moduleKey`；有 `entryPageKey` 或非空 `children`，二者不能同时存在；可选 `matchedUrls[]`，默认空 |
 | MENU | 无 `moduleKey`；必须有 `entryPageKey`；`children: []` |
 
 MODULE 的 `viewGroups` / `operationGroups` 必须包含 `default`。分组标题字段为 `label`

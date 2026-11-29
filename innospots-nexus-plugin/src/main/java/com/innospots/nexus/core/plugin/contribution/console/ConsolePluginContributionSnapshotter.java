@@ -38,6 +38,9 @@ public final class ConsolePluginContributionSnapshotter
         if (node.icon() != null && !node.icon().isBlank()) {
             value.put("icon", node.icon());
         }
+        if (node.matchedUrls() != null && !node.matchedUrls().isEmpty()) {
+            value.put("matchedUrls", node.matchedUrls());
+        }
         value.put("children", node.children().stream().map(ConsolePluginContributionSnapshotter::node).toList());
         return Map.copyOf(value);
     }

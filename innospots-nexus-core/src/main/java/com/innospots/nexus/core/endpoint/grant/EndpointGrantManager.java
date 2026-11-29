@@ -27,6 +27,7 @@ public final class EndpointGrantManager {
 
     private final Map<String, ModuleAccumulator> modules = new ConcurrentHashMap<>();
     private final List<RouteEntry> routes = new ArrayList<>();
+    private final Map<String, Method> methods = new ConcurrentHashMap<>();
 
     /**
      * 扫描并注册资源类上的全部 grant 方法。
@@ -134,6 +135,7 @@ public final class EndpointGrantManager {
         if (bindings.isEmpty()) {
             return;
         }
+        methods.put(methodKey(resourceClass.getName(), method.getName()), method);
         for (EndpointGrantHttpIntrospection.HttpRouteBinding binding : bindings) {
             EndpointGrantDescriptor descriptor = toDescriptor(
                     resourceClass,
@@ -169,6 +171,23 @@ public final class EndpointGrantManager {
                 grant.ignoreAuth(),
                 resourceClass.getName(),
                 method.getName());
+    }
+
+    /**
+     * 按描述符解析注册时的资源方法。
+     *
+     * @param descriptor endpoint 描述符
+     * @return 资源方法；未注册或无法唯一解析时为空
+     */
+    public Optional<Method> resolveMethod(EndpointGrantDescriptor descriptor) {
+        if (descriptor == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(methods.get(methodKey(descriptor.resourceClass(), descriptor.resourceMethod())));
+    }
+
+    private static String methodKey(String resourceClass, String resourceMethod) {
+        return resourceClass + "#" + resourceMethod;
     }
 
     private static final class RouteEntry {

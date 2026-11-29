@@ -71,7 +71,7 @@ pi 原生不使用 SQLite；本模块也不引入关系型数据库。**唯一�
 }
 ```
 
-- `owner` 由 Java 注入的 `X-Nexus-User` 提供。
+- `owner` 由 Shell BFF 从已认证用户注入。
 - `agentProfileHash` 标识创建会话时的 AgentProfile 生效集合；之后 AgentProfile 变更不影响已有会话。
 - 工具/MCP 名称集合是快照；具体实现按名称从当前全局配置解析，定义删除则工具不可用。
 - FileRoot 路径与权限是**创建时快照**；后续配置变更不影响已有会话。
@@ -135,7 +135,7 @@ interface SessionSummary {
 
 ## 6. 删除
 
-- `DELETE /v1/sessions/{id}`：owner 校验后删除对应 JSONL。
+- SDK `deleteSession(id, owner)`：owner 校验后删除对应 JSONL。
 - 删除前若存在运行中的 run：先 abort，再删除。
 - 物理删除文件；V1 不提供会话回收站。
 - 文件操作软删除的 trash 与会话删除无关。
@@ -188,7 +188,7 @@ interface RunState {
 
 - 仅内存 Map；进程重启后不恢复未完成 run。
 - 已产生的消息仍在 JSONL，重启后可继续会话。
-- `GET /v1/runs/{id}` 只对当前进程有效；404 表示不存在或已重启。
+- SDK `getRun(runId)` 只对当前进程有效；未找到表示不存在或已重启。
 
 ## 9. 并发
 

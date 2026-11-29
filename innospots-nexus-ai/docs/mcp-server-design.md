@@ -1,0 +1,974 @@
+# Nexus MCP Server 设计
+
+## 1. 文档定位
+
+- 状态：草案（待评审）
+- 日期：2026-11-26
+- 归属：`com.innospots:innospots-nexus-ai-mcp`
+- 父模块：`com.innospots:innospots-nexus-ai`（aggregator，`packaging=pom`）
+- 关联：[AGENTS.md](../../AGENTS.md)、[ai-runtime-design.md](ai-runtime-design.md)、
+  [java-module-design.md](java-module-design.md)
+- 上位约束：以 `AGENTS.md` 为准；本文不改变 AI SDK 契约
+
+本文定义：如何把**显式标注**的 Jakarta REST endpoint 暴露为 MCP tools，并在与
+console/API **同一 JVM** 内完成进程内调用，不经过 HTTP loopback。
+
+> 本文是在一轮 `grill-me` 之后修订的版本；已确认的决策见 §3，仍未闭合的问题见 §16。
+
+## 2. 背景与目标
+
+### 2.1 现状
+
+- 仓库只有 **MCP 客户端**：`innospots-nexus-ai-runtime/src/tool/mcp.ts` 通过
+  `@earendil-works/pi-mcp` 连接远程 MCP Server，配置见
+  `innospots-nexus-ai-runtime/config/conf.d/50-mcp.yaml`。
+- REST 契约已有统一元数据：
+  - `@EndpointGrant`：授权、审计、跳过策略；
+  - `@EndpointModule`：模块与领域归属；
+  - `EndpointGrantManager`：启动时汇总 `EndpointGrantDescriptor`；
+  - 端点参数与 DTO 已有 MicroProfile OpenAPI 注解。
+- 目前没有任何“把 REST 暴露为 MCP Server”的实现。
+
+### 2.2 目标
+
+1. 将**显式标注 `@McpTool`** 的 endpoint 暴露为 MCP tools；未标注的 endpoint 永不暴露。
+2. MCP Server 与 console/API 同 JVM 部署，业务调用走**进程内分发**，不拼 URL、不走 loopback HTTP。
+3. 工具发现复用 `EndpointGrantManager`；schema 直接读取 Java 注解与类型，不依赖构建期 OpenAPI 文件。
+4. 授权分两层：外层做 tool 准入与可见性，内层 endpoint 过滤器做权威判定；不因为 MCP 而放宽 REST 安全。
+5. 复用 console 的 Bearer 鉴权、`@EndpointGrant`、资源授权、审计与异常映射。
+6. 对外只暴露一个 `POST /mcp`；协议以 pi agent 可用的 **`2025-11-25`** 为基线，`2026-07-28` 作为后续模式。
+7. 外部 MCP Client（含 pi agent）只配置一个 MCP Server URL，不感知具体 REST 地址。
+8. MCP 模块本身**零框架依赖**；Servlet/Jersey/Spring/Quarkus 只出现在宿主适配层。
+
+### 2.3 非目标
+
+| 排除项 | 原因 |
+|--------|------|
+| 自动暴露全部 `@EndpointGrant` | 暴露面不可控，风险高 |
+| stdio 传输 | 本期只做 HTTP；stdio 需要进程白名单，后续单独评审 |
+| 配置维护 API | 工具启用只读配置，不提供 CRUD |
+| 文件上传/下载、multipart、业务 SSE 流 | 不适合同步 tool 调用 |
+| 独立数据库/新持久化 | 工具目录是启动期内存快照 |
+| 在 MCP 层重新定义 REST DTO | 复用现有 endpoint 与 DTO |
+| 绕过内层认证/授权 | 见 §10，明确禁止 |
+| 固定工具数量 | 这是框架，工具数量由标注与配置决定 |
+
+## 3. 关键决策
+
+| 编号 | 决策点 | 结论 |
+|------|--------|------|
+| D1 | 部署形态 | 与 console/API 同 JVM |
+| D2 | 调用方式 | 进程内分发，无 URL/loopback |
+| D3 | 暴露标记 | console 中的独立 `@McpTool`，不修改 `@EndpointGrant` |
+| D4 | 启用模型 | 注解 + 配置 allowlist；allowlist 可开关，关闭时使用全部 `@McpTool`；未标注永不暴露 |
+| D5 | 授权模型 | 外层 tool 准入 + 内层 endpoint 权威判定 |
+| D6 | 配置语义 | 配置控制“是否暴露”，不控制“谁有权限” |
+| D7 | Schema 来源 | 直接读注解与 Java 类型；不使用构建期 OpenAPI YAML；无法解析时 warn 并要求手动声明 |
+| D8 | 协议基线 | `2025-11-25`（pi-mcp 1.6.1 最高支持）；`2026-07-28` 作为后续模式 |
+| D9 | 模块归属 | `innospots-nexus-ai-mcp`，父模块 `innospots-nexus-ai` |
+| D10 | 框架依赖 | mcp 模块零框架依赖；默认用具体 `McpOperationRegistry`，不提前抽象端口 |
+
+## 4. 总体架构
+
+```text
+┌──────────────────────────── 同一 JVM ────────────────────────────┐
+│                                                                  │
+│  MCP Client（pi agent / IDE / 其他 Agent）                        │
+│        │  POST /mcp   Authorization: Bearer <console-token>      │
+│        ▼                                                         │
+│  McpEndpoint（Jakarta REST）                                     │
+│   ├─ ConsoleRequestContextFilter  requestId / RequestScope        │
+│   ├─ ConsoleAuthenticationFilter  Bearer → SessionContext         │
+│   └─ McpProtocolService                                          │
+│         ├─ initialize / tools/list / tools/call                  │
+│         ├─ McpToolCatalog + McpToolAuthorizer + 入参校验          │
+│         └─ McpOperationRegistry                                  │
+│               │  按 tool 名调用宿主注册的实现                      │
+│               ▼                                                  │
+│  Service / DAO（业务实现）                                        │
+│                                                                  │
+│  McpToolCatalog  ← EndpointGrantManager + @McpTool + 注解/类型     │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+关键边界：
+
+- 外部到 Java：一次 HTTP（`/mcp`），正常网络调用。
+- Java 内部 MCP 到 REST：进程内分发，**没有第二个 URL**。
+- 工具目录是启动期不可变快照；配置变更通过重载重建。
+
+## 5. 模块与包结构
+
+### 5.1 Maven 结构
+
+```text
+innospots-nexus-ai/                      # parent，packaging=pom
+├── pom.xml
+├── docs/                                # 设计文档
+├── innospots-nexus-ai-runtime/          # SDK npm 包（非 Maven 模块）
+│   ├── package.json                     # @innospots/nexus-ai-runtime
+│   ├── pnpm-lock.yaml
+│   └── src/
+└── innospots-nexus-ai-mcp/              # jar：MCP Server
+    ├── pom.xml
+    └── src/
+```
+
+依赖方向：
+
+```text
+base → core → console
+                 └── innospots-nexus-ai-mcp
+```
+
+- `innospots-nexus-ai` 只做聚合，不产出 jar。
+- `innospots-nexus-ai-mcp` 依赖 `console`，因此可以使用 `@EndpointGrant`、鉴权、授权与审计。
+- `innospots-nexus-ai-runtime` 是 npm SDK，不参与 Maven 依赖方向。
+- AI 接口由 Shell BFF 调用 SDK 提供；不存在 `ai-proxy` 模块。
+
+### 5.2 包结构
+
+```text
+com.innospots.nexus.ai.mcp
+├── McpServer                 组装入口
+├── endpoint/
+│   └── McpEndpoint           POST /mcp、GET/DELETE 405
+├── protocol/
+│   ├── McpProtocolVersion
+│   ├── McpHeaders
+│   ├── McpCallContext
+│   └── McpProtocolService    initialize / tools/list / tools/call
+├── tool/
+│   ├── McpToolBinding
+│   ├── McpToolCatalog
+│   └── McpToolCatalogAssembler
+├── schema/
+│   ├── McpAnnotationSchemaBuilder
+│   ├── McpInputValidator
+│   └── McpSchemaException
+├── invoke/
+│   ├── McpOperationContext
+│   └── McpOperationRegistry
+├── config/
+│   ├── McpServerConfig
+│   ├── McpProtocolConfig
+│   ├── McpToolSelection
+│   └── McpLimits
+└── security/
+    ├── McpToolAccessContext
+    ├── McpToolAccessDecision
+    └── McpToolAuthorizer
+```
+
+console 中的暴露注解：
+
+```text
+com.innospots.nexus.console.mcp
+├── McpTool
+└── McpToolHint
+```
+
+### 5.3 为什么不放其他模块
+
+| 模块 | 不适合的原因 |
+|------|--------------|
+| `base` | 必须 middleware-free |
+| `core` | 业务中立，不应拥有对外 API surface 与 MCP 协议 |
+| `console` | 只放暴露注解；协议、目录、分发运行时放 `ai-mcp` |
+| `ai-runtime` | npm SDK，运行在 Shell BFF 内；不承载 Java REST/MCP 端点 |
+
+## 6. 公共契约
+
+### 6.1 `@McpTool`
+
+位于 console，与 REST 契约接口同层；portal/platform 已经依赖 console，不产生新依赖。
+
+```java
+@Documented
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.METHOD)
+public @interface McpTool {
+
+    String name();
+
+    String title() default "";
+
+    String description() default "";
+
+    McpToolHint hint() default McpToolHint.AUTO;
+
+    boolean publicAccess() default false;
+
+    String[] hiddenParameters() default {};
+
+    /** 手动声明输出类型；用于泛型在运行时不可解析的场景。 */
+    Class<?> outputType() default Void.class;
+
+    /** 手动提供 JSON Schema（2020-12）输出定义；优先于 outputType。 */
+    String outputSchema() default "";
+}
+```
+
+使用示例：
+
+```java
+public interface GrantManagementEndpoint {
+
+    @GET
+    @EndpointGrant(action = EndpointGrantAction.READ, name = "permission.grant.role.get")
+    @McpTool(
+            name = "permission_grant_role_get",
+            title = "查询角色授权",
+            description = "查询指定角色当前拥有的权限。只读，需要已知 roleId。")
+    @Operation(operationId = "permissionGrantListByRole", summary = "查询角色授权")
+    R<PermissionGrantReplaceRequest> getRolePermissions(@PathParam("roleId") String roleId);
+}
+```
+
+### 6.2 `McpToolBinding`
+
+```java
+public record McpToolBinding(
+        String name,
+        String title,
+        String description,
+        String httpMethod,
+        String pathTemplate,
+        String resourceClass,
+        String resourceMethod,
+        ResolvedEndpointGrant grant,
+        JsonNode inputSchema,
+        JsonNode outputSchema,
+        McpToolHint hint,
+        boolean publicAccess
+) {
+}
+```
+
+- `pathTemplate` 只用于构造内部分发请求与文档，不是网络地址。
+- `resourceClass` / `resourceMethod` 是真正的调用目标。
+- `outputSchema` 为 null 时，`tools/call` 只返回文本内容。
+
+### 6.3 `McpToolCatalog`
+
+```java
+public interface McpToolCatalog {
+
+    Optional<McpToolBinding> find(String toolName);
+
+    List<McpToolBinding> all();
+
+    List<McpToolBinding> visibleTo(McpToolAccessContext context);
+}
+```
+
+- 不可变快照；启动期构建，配置重载时整体替换。
+- `all()` 按名称稳定排序，保证 `tools/list` 顺序确定。
+- 工具数量不设固定上限；由标注与配置决定。
+
+### 6.4 进程内调用
+
+默认实现是**具体注册表**，不额外抽象接口：
+
+```java
+public final class McpOperationRegistry {
+
+    public McpOperationRegistry register(
+            String toolName,
+            BiFunction<McpOperationContext, Map<String, Object>, Object> handler);
+
+    public Optional<BiFunction<McpOperationContext, Map<String, Object>, Object>> find(String toolName);
+}
+
+public record McpOperationContext(
+        String toolName,
+        String authorization,
+        String requestId,
+        McpToolAccessContext accessContext
+) {
+}
+```
+
+- 工具名 → 实现的映射由宿主或业务模块注册。
+- 返回对象通常是 `R<?>`；协议层负责解包与错误映射。
+- `ai-mcp` 不认识 Servlet、Jersey、Spring、Quarkus。
+- 若后续确实需要复用完整 JAX-RS 过滤器链，再新增 Servlet 适配器，不提前抽象端口。
+
+### 6.5 工具准入
+
+```java
+public final class McpToolAuthorizer {
+
+    public McpToolAccessDecision authorize(McpToolBinding binding, McpToolAccessContext context);
+}
+```
+
+`McpToolAuthorizer` 是具体类，组合 console 的 `ConsoleResourcePermissionAuthorizer`；
+不再单独定义接口。
+
+```java
+public record McpToolAccessContext(
+        String workspaceId,
+        AuthorizationSubject subject,
+        boolean platformScope
+) {
+}
+
+public record McpToolAccessDecision(boolean allowed, String reason) {
+}
+```
+
+实现复用 `ConsoleResourcePermissionAuthorizer`，不新写一套权限规则。
+
+## 7. 工具目录组装
+
+### 7.1 输入
+
+| 来源 | 用途 |
+|------|------|
+| `EndpointGrantManager.allModuleCatalogs()` | 候选 endpoint 的 `EndpointGrantDescriptor` |
+| `@McpTool`（实现类或契约接口方法） | 是否候选、工具名、标题、描述、hint、输出类型覆盖 |
+| Java 方法签名 + MicroProfile OpenAPI 注解 | `inputSchema`、`outputSchema`、参数说明 |
+| `McpServerConfig` | allowlist、排除项、严格模式 |
+
+**不再读取 `META-INF/nexus-openapi/*.yaml`。** 构建期 OpenAPI 本身也是从这些注解生成的；
+运行时直接读注解与类型，避免二次解析和产物依赖。
+
+### 7.2 发现算法
+
+```text
+for each moduleCatalog in endpointGrantManager.allModuleCatalogs()
+  for each descriptor in distinct(moduleCatalog.readOnly + moduleCatalog.operable)
+    method = endpointGrantManager.resolveMethod(descriptor)
+    tool   = resolveMcpTool(method, descriptor.resourceClass)   // 先实现类，再契约接口
+    if tool == null                      -> skip（未标注永不暴露）
+    if descriptor.ignoreAuth             -> skip unless tool.publicAccess
+    if descriptor.ignorePermission       -> skip unless tool.publicAccess
+    if !selection.allows(tool.name)      -> skip
+    if path is excluded                  -> skip
+    inputSchema = buildInputSchema(method, tool)
+    outputSchema = buildOutputSchema(method, tool)
+    binding = new McpToolBinding(...)
+    validate name / uniqueness / schema
+    catalog.put(binding)
+sort by name
+```
+
+说明：`EndpointGrantManager` 目前只持有 `resourceClass` / `resourceMethod` 字符串。需要新增一个最小的只读方法 `resolveMethod(EndpointGrantDescriptor)`（启动期反射解析一次并缓存），
+供 `@McpTool` 查找与方法签名读取；不改变现有目录结构与授权行为。
+
+### 7.3 启用模型
+
+```text
+未标注 @McpTool                     -> 永不暴露
+标注 @McpTool + allowlist.enabled   -> 仅 include 命中的暴露
+标注 @McpTool + allowlist.disabled  -> 全部标注的暴露
+标注 @McpTool + exclude 命中        -> 永不暴露
+```
+
+- `allowlist.enabled=false` 不是“暴露一切”，而是“暴露全部已标注的”。
+- 未标注的 endpoint 没有开关可以打开；这是硬约束。
+- 不设固定工具数量上限；需要限制时由部署配置自行控制。
+
+### 7.4 工具命名
+
+- 使用 `@McpTool.name`。
+- 允许字符：`[A-Za-z0-9_.-]`，长度 1–128。
+- 同一 Server 内唯一；冲突直接失败，不做静默改名。
+- 建议：`<domain>_<resource>_<action>`，例如 `permission_grant_role_get`。
+
+### 7.5 `inputSchema` 生成
+
+来源：方法参数 + `@PathParam` / `@QueryParam` + DTO 类型 + `@Schema` / `@Parameter`。
+
+```text
+schema = { type: "object", properties: {}, required: [], additionalProperties: false }
+
+for p in method parameters:
+    if p is @Context / SecurityContext / UriInfo / HttpHeaders -> skip
+    if p has @PathParam:
+        add property p.name, schema from p.type + @Schema, required
+    if p has @QueryParam:
+        add property p.name, schema from p.type + @Schema, required if annotation/required
+    if p is unannotated body:
+        bodySchema = objectSchema(p.type)     // 反射 + @Schema + Jackson 注解
+        merge bodySchema.properties into schema
+        merge bodySchema.required
+```
+
+规则：
+
+- 属性说明优先 `@Schema.description`，其次 `@Parameter.description`。
+- `@Schema(required=true)`、`@Parameter(required=true)` 与 `@PathParam` 都进入 `required`。
+- `@McpTool.hiddenParameters` 中的参数不输出。
+- `tenantId`、`operatorId`、`userId` 等由身份推导的参数应隐藏。
+- `@Schema(enumeration)` 转成 `enum`。
+- 嵌套 DTO 递归展开；循环引用直接报错，要求作者提供扁平 DTO 或显式 schema。
+- `inputSchema` 无法生成时，工具启动失败（MCP 要求 `inputSchema` 必须是有效 object schema）。
+
+### 7.6 `outputSchema` 生成
+
+```text
+returnType = method.genericReturnType
+if @McpTool.outputSchema 非空      -> 直接使用
+else if @McpTool.outputType != Void -> 使用 outputType
+else if returnType 是 R<T>         -> 解包 T
+else                               -> 使用 returnType
+
+if T 是 TypeVariable / Object / 无法解析:
+    WARN "MCP tool [name] output type unresolved; declare @McpTool.outputType or outputSchema"
+    outputSchema = null
+```
+
+- `outputSchema` 只描述业务数据，不包含 `R.success` / `code` / `message` / `display`。
+- `outputSchema` 为 null 时，`tools/call` 仍返回文本内容，但不返回 `structuredContent`。
+- WARN 日志必须包含工具名与端点的 `resourceClass#resourceMethod`，便于定位。
+- 严格模式下可将 warn 升级为启动失败（配置 `strict-output-schema=true`）；默认只 warn。
+
+### 7.7 缓存与刷新
+
+- 目录在启动完成前构建；构建失败时 `/mcp` 返回 `503 catalog_invalid`。
+- 配置重载：重新构建 `McpToolCatalog`，旧快照继续服务直到新快照就绪。
+- endpoint 元数据本身不热更新；新增 endpoint 需要重启。
+
+## 8. 协议实现
+
+### 8.1 基线版本
+
+`@earendil-works/pi-mcp@1.6.1`：
+
+- `LATEST_PROTOCOL_VERSION = "2025-11-25"`
+- 支持 `2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`
+- 使用 `initialize` + `Mcp-Session-Id` + GET SSE + `DELETE`
+- **不支持** `2026-07-28` 的 `server/discover` 与无状态模型
+
+因此：
+
+| 阶段 | 协议 | 说明 |
+|------|------|------|
+| P1 | `2025-11-25` | 先保证 pi agent 可用 |
+| P2 | `2026-07-28` | 增加无状态模式，供新客户端使用 |
+
+两种模式共用工具目录、授权与分发；协议层只做适配。
+
+### 8.2 `2025-11-25` 传输
+
+- 单一端点：`POST /mcp`。
+- `initialize`：
+  - 请求：`protocolVersion`、`capabilities`、`clientInfo`
+  - 响应：`protocolVersion`（协商为 `2025-11-25`）、`capabilities.tools`、`serverInfo`
+  - 可返回 `Mcp-Session-Id`；服务端不需要保存会话状态，可返回随机 opaque id
+- `notifications/initialized`：返回 `202`。
+- `tools/list` / `tools/call`：见 §8.4。
+- `GET /mcp`：返回 `405`；pi-mcp 会把它当作“无 GET 流”。
+- `DELETE /mcp`：返回 `405`（不签发会话）。若未来签发 `Mcp-Session-Id`，再返回 `204`。
+- `MCP-Protocol-Version`：请求存在时校验；缺失时按 `2025-03-26` 兼容处理。
+
+### 8.3 `2026-07-28` 模式（P2）
+
+- `server/discover`，每请求 `_meta`，无 `initialize`、无 session。
+- `Mcp-Method` / `Mcp-Name` 头与 body 校验；不一致返回 `400` + `-32020`。
+- `resultType: "complete"` / `"input_required"`。
+- `GET` / `DELETE /mcp` 返回 `405`。
+- 详细差异见 §8.7。
+
+### 8.4 `tools/list` 与 `tools/call`
+
+`tools/list` 响应（基线）：
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "tools": [
+      {
+        "name": "permission_grant_role_get",
+        "title": "查询角色授权",
+        "description": "查询指定角色当前拥有的权限。只读，需要已知 roleId。",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "roleId": { "type": "string", "description": "角色 ID" }
+          },
+          "required": ["roleId"],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "roleId": { "type": "string" },
+            "grants": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true
+        }
+      }
+    ]
+  }
+}
+```
+
+`tools/call` 成功：
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "content": [
+      { "type": "text", "text": "{\"roleId\":\"r1\",\"grants\":[]}" }
+    ],
+    "structuredContent": { "roleId": "r1", "grants": [] },
+    "isError": false
+  }
+}
+```
+
+`tools/call` 业务失败：
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "content": [
+      { "type": "text", "text": "角色不存在或无权访问" }
+    ],
+    "isError": true
+  }
+}
+```
+
+### 8.5 工具名解析
+
+- **基线 `2025-11-25`**：没有 `Mcp-Name` 头。`McpProtocolService` 必须读取 body
+  的 `params.name`。
+  - 在协议过滤器阶段缓存 body（上限 `request-bytes`），后续 dispatcher 复用同一份字节。
+  - 不能依赖 `@EndpointGrant` 的路径匹配来反推 tool。
+- **`2026-07-28`**：优先读 `Mcp-Name` 头，再与 body 的 `params.name` 校验。
+
+### 8.6 错误码
+
+基线 `2025-11-25` 使用标准 JSON-RPC 错误码：
+
+| 码 | 场景 |
+|----|------|
+| `-32700` | JSON 不合法 |
+| `-32600` | JSON-RPC 结构不合法 |
+| `-32601` | 未实现的方法 |
+| `-32602` | 未知 tool、参数校验失败 |
+| `-32603` | 服务端故障 |
+
+业务失败用 `isError: true`，不占用 JSON-RPC 错误码。
+
+`2026-07-28` 额外支持：
+
+| 码 | 场景 |
+|----|------|
+| `-32020` | header 与 body 不一致 |
+| `-32021` | 缺少必需客户端能力 |
+| `-32022` | 协议版本不支持 |
+
+### 8.7 版本兼容矩阵
+
+| 能力 | `2025-11-25` | `2026-07-28` |
+|------|--------------|--------------|
+| 握手 | `initialize` | `server/discover` |
+| 协议元数据 | 握手一次 | 每请求 `_meta` |
+| 会话 | 可选 `Mcp-Session-Id` | 无 |
+| `Mcp-Method` / `Mcp-Name` | 无 | 必需 |
+| `resultType` | 无 | 必需 |
+| `GET` / `DELETE /mcp` | 405 / 405 | 405 / 405 |
+| 工具名来源 | body `params.name` | `Mcp-Name` + body |
+
+### 8.8 客户端视角（pi agent）
+
+- pi agent 只配置一个 MCP Server URL，例如：
+
+  ```yaml
+  apiVersion: nexus.ai/v1
+  kind: McpServer
+  metadata:
+    name: nexus
+  spec:
+    transport: http
+    url: https://nexus.example.com/mcp
+  ```
+
+- `connect()` / `listTools()` / `callTool()` 由 `@earendil-works/pi-mcp` 完成。
+- 客户端**不拼** `/api/d/platform/...`，也不知道工具背后的 REST 路径。
+- 工具名在 runtime 内加前缀，例如 `mcp__nexus__permission_grant_role_get`。
+- 当前 `innospots-nexus-ai-runtime/src/tool/mcp.ts` 已实现该模式。
+- 由于客户端最高支持 `2025-11-25`，P1 必须提供该版本的 `initialize` 流程。
+
+## 9. 调用链
+
+### 9.1 启动期
+
+```text
+1. 宿主启动，EndpointGrantManager 注册全部 @EndpointModule 资源
+2. McpToolCatalogAssembler 读取全部 moduleCatalog
+3. 对每个候选读取 @McpTool、方法签名、@Schema 注解
+4. 生成 inputSchema / outputSchema（无法解析输出类型时 warn）
+5. 校验：name 唯一、inputSchema 合法、调用目标可解析
+6. 失败 → /mcp 返回 503 catalog_invalid；成功 → READY
+```
+
+宿主必须在 `EndpointGrantManager` 完成资源注册**之后**再创建 `McpServer`
+（例如 `SmartInitializingSingleton` 或 `ApplicationReadyEvent`），否则目录为空。
+
+### 9.2 `tools/list`
+
+```text
+POST /mcp (tools/list)
+  → ConsoleAuthenticationFilter 认证
+  → McpEndpoint 解析 JSON-RPC
+  → McpProtocolService.toolsList
+       catalog.visibleTo(context)
+       for each binding: authorizer.authorize(binding, context)
+  → 返回可见 tool 列表
+```
+
+### 9.3 `tools/call`
+
+```text
+POST /mcp (tools/call)
+  → ConsoleAuthenticationFilter 认证
+  → McpEndpoint 解析 JSON-RPC
+  → McpProtocolService.toolsCall
+       1. catalog.find(params.name)
+       2. authorizer.authorize(binding, context)
+       3. inputValidator.validate(binding.inputSchema, arguments)
+       4. registry.find(toolName)
+       5. handler.apply(operationContext, arguments)
+       6. 结果映射
+```
+
+### 9.4 进程内分发
+
+P1 直接使用具体的 `McpOperationRegistry`，不抽象端口：
+
+```java
+public final class McpOperationRegistry {
+
+    public McpOperationRegistry register(
+            String toolName,
+            BiFunction<McpOperationContext, Map<String, Object>, Object> handler);
+
+    public Optional<BiFunction<McpOperationContext, Map<String, Object>, Object>> find(String toolName);
+}
+```
+
+`McpProtocolService.toolsCall` 的流程：
+
+```text
+toolName → catalog.find
+         → authorizer.authorize
+         → inputValidator.validate
+         → registry.find(toolName)
+         → handler.apply(operationContext, arguments)
+         → 结果映射
+```
+
+- 未注册实现的工具返回 `isError=true`。
+- handler 返回 `R<?>` 时由协议层解包；抛 `NexusException` 时转为 `R.from(ex)`。
+- handler 内部负责调用 service，并按需复用 console 的授权与审计。
+- `ai-mcp` 不依赖 Servlet、Jersey、Spring、Quarkus。
+
+如果未来需要“自动复用完整 JAX-RS 过滤器链”，再新增 Servlet 适配器；当前不实现，也不提前抽象接口。Servlet 适配器需要 Jersey 注册 `DispatcherType.FORWARD`，Spring Boot 4.1.1 的
+`spring.jersey.type=servlet` 默认只注册 `REQUEST`，接入前必须验证。
+
+### 9.5 上下文
+
+Operation Registry 在同一线程调用，外层 `SessionContext` / `RequestScope` 保持不变；
+handler 不得清理或替换它们。若未来引入 Servlet 适配器，才需要保存/恢复
+`SessionContext`、`RequestScope`、`TLC`。
+
+### 9.6 响应与异常
+
+| handler 结果 | MCP 结果 |
+|--------------|----------|
+| `R.success=true` | `content` + `structuredContent=R.data`（有 outputSchema 时） |
+| `R.success=false` | `isError=true`，文本为 `R.message` |
+| `NexusException` | 转为 `R.from(ex)`，再按失败映射为 `isError=true` |
+| 其他 `RuntimeException` | `isError=true`，通用文案 + requestId，不返回堆栈 |
+| `null` | `isError=false`，文本 `ok` |
+| 未知 tool | JSON-RPC `-32602` |
+| 未注册实现 | `isError=true`，`tool is not wired` |
+| 入参校验失败 | `isError=true`，列出具体字段错误 |
+
+结果序列化使用与宿主相同的 Jackson `ObjectMapper`，避免字段命名差异。
+
+### 9.7 超时与并发
+
+- 单 tool 超时：`nexus.ai.mcp.limits.tool-timeout-ms`（默认 10s）。
+- 全局并发：`nexus.ai.mcp.limits.concurrent-calls`（默认 16），用信号量限制。
+- 超时只记录并返回 `isError`；不强杀业务线程。
+- 长耗时 endpoint 不纳入 MCP；需要异步时走后续 Tasks 扩展。
+
+## 10. 安全设计
+
+### 10.1 认证
+
+- `/mcp` 与普通 console API 使用同一 Bearer。
+- 复用 `ConsoleAuthenticationFilter`，不新增 token 类型。
+- 未认证 → `401`；MCP 层不返回 tool 列表。
+
+### 10.2 授权模型
+
+```text
+第一层（外层，快速失败 + 可见性）
+  tool 存在
+  tool 已启用
+  caller 的 grant 命中 tool.grant
+  → 决定 tools/list 是否可见、tools/call 是否放行
+
+第二层（内层，权威判定）
+  endpoint 自身的 @EndpointGrant
+  ConsoleResourcePermissionFilter
+  workspace / platform scope
+  → 决定这次 REST 调用是否真的允许
+```
+
+两层使用同一个 `ConsoleResourcePermissionAuthorizer` 与同一套 grant 语义：
+
+```java
+AuthorizationDecision decision = authorizer.authorizeEndpoint(
+        workspaceId, binding.grant(), subject);
+```
+
+`/mcp` 自身的 grant 建议：
+
+```java
+@POST
+@Path("/mcp")
+@EndpointGrant(
+        action = EndpointGrantAction.READ,
+        name = "mcp.access",
+        ignorePermission = true,
+        auditLog = false)
+public Response handle(...) { ... }
+```
+
+- 认证仍然执行；
+- 权限由 `McpProtocolService` 按 tool 判定；
+- 目标态把 `mcp.access` 注册为 catalog 资源，去掉 `ignorePermission`。
+
+### 10.3 配置不等于权限
+
+| 配置 | 回答的问题 | 不能替代 |
+|------|-----------|----------|
+| `allowlist.enabled` / `include` | 这个能力是否发布 | 调用者是否有权限 |
+| `exclude` | 这个能力是否禁止发布 | 授权表 |
+| `public-tools` | 是否允许匿名 endpoint | 登录与租户校验 |
+
+**任何情况下都不能仅凭配置放行 tool。**
+
+### 10.4 拒绝规则
+
+- 未标注 `@McpTool` 的 endpoint 永不暴露。
+- `ignoreAuth=true` / `ignorePermission=true` 默认不可成为 tool。
+- 必须显式 `@McpTool(publicAccess = true)` **且**配置 `public-tools` 命中，才允许。
+- `/mcp` 自身、健康检查、OpenAPI、认证端点永不暴露。
+- 文件下载、multipart、业务 SSE 流不暴露。
+
+### 10.5 审计
+
+- 内层 endpoint 的 `@EndpointGrant(auditLog=true)` 照常记录真实业务操作。
+- `/mcp` 端点本身不重复记录业务审计；单独记录**工具访问审计**：
+  - 时间、调用者、workspace、tool name、是否允许、耗时、结果码、requestId；
+  - 不记录完整参数正文；按 `recordArgs` 规则采样或摘要。
+- 授权失败、tool 禁用、schema 校验失败也要记录。
+
+### 10.6 限流与体积
+
+| 限制 | 默认 | 行为 |
+|------|------|------|
+| 请求体 | 1 MiB | `413` / `-32600` |
+| 响应体 | 256 KiB | 截断并标记 `truncated=true` |
+| 单 tool 超时 | 10s | `isError` |
+| 全局并发 | 16 | `429` / `isError` |
+| 每用户每分钟 | 60 | `429` |
+
+### 10.7 注入与信任
+
+- tool 描述由服务端维护，不来自模型输入。
+- endpoint 返回内容视为**不可信数据**，只作为结果返回，不参与服务端决策。
+- 不执行 endpoint 返回的任何指令、URL 或脚本。
+- 错误信息不回显堆栈、SQL、内部路径。
+
+## 11. 配置
+
+### 11.1 配置项
+
+```yaml
+nexus:
+  ai:
+    mcp:
+      enabled: true
+      protocol:
+        baseline: 2025-11-25
+        modern-enabled: false
+      tools:
+        allowlist:
+          enabled: true
+          include:
+            - permission_grant_role_get
+        exclude: []
+        public-tools: []
+        strict-output-schema: false
+      limits:
+        request-bytes: 1048576
+        response-bytes: 262144
+        tool-timeout-ms: 10000
+        concurrent-calls: 16
+        calls-per-minute: 60
+```
+
+### 11.2 配置语义
+
+| 键 | 说明 |
+|----|------|
+| `tools.allowlist.enabled=true` | 只暴露 `include` 命中的 `@McpTool` |
+| `tools.allowlist.enabled=false` | 暴露全部 `@McpTool`；未标注的仍不暴露 |
+| `tools.exclude` | 始终排除 |
+| `tools.public-tools` | 允许 `publicAccess=true` 的匿名 endpoint |
+| `tools.strict-output-schema` | 输出类型无法解析时启动失败，而不是 warn |
+| `protocol.modern-enabled` | 启用 `2026-07-28` 无状态模式 |
+
+### 11.3 重载
+
+- 配置文件变更或 `SIGHUP` 触发重建目录；
+- 重建失败保留旧快照，并记录诊断；
+- endpoint 元数据变化需要重启。
+
+## 12. 错误与状态码
+
+新增 `McpStatusCode`（`module = "MCP"`），沿用仓库 `StatusCode` 风格：
+
+| 码 | 含义 |
+|----|------|
+| `MCP0001` | MCP server disabled |
+| `MCP0002` | catalog invalid |
+| `MCP0003` | unsupported protocol version |
+| `MCP0004` | tool not found |
+| `MCP0005` | tool disabled |
+| `MCP0006` | tool forbidden |
+| `MCP0007` | tool execution failed |
+| `MCP0008` | request too large |
+| `MCP0009` | rate limited |
+| `MCP0010` | tool timeout |
+
+对外错误体：
+
+```json
+{
+  "error": {
+    "code": "tool_forbidden",
+    "message": "Tool is not permitted for the current user",
+    "requestId": "01J...",
+    "details": {}
+  }
+}
+```
+
+## 13. 可观测性
+
+- 日志字段：`requestId`、`tool`、`user`、`workspace`、`allowed`、`status`、`durationMs`、`errorCode`。
+- schema 解析 WARN：
+  ```text
+  MCP tool [permission_grant_role_get] output type unresolved;
+  set @McpTool.outputType or @McpTool.outputSchema
+  (resource=...PlatformGrantManagementEndpoint#getRolePermissions)
+  ```
+- 指标：
+  - `nexus_mcp_tool_calls_total{tool,result}`
+  - `nexus_mcp_tool_duration_seconds{tool}`
+  - `nexus_mcp_tool_denied_total{tool,reason}`
+  - `nexus_mcp_catalog_size`
+- trace：`/mcp` 与内部分发共用同一个 `X-Request-Id` / `TLC.TRACE_ID`。
+- 不记录 token、完整请求体、敏感字段。
+
+## 14. 测试策略
+
+| 测试 | 内容 | 状态 |
+|------|------|------|
+| `McpToolCatalogAssemblerTest` | 注解识别、未标注拒绝、allowlist 开关、可见性过滤 | 已实现 |
+| `McpAnnotationSchemaBuilderTest` | path/query/body、`@Schema`、`R<T>` 解包 | 已实现 |
+| `McpProtocolServiceTest` | initialize/list/call、unknown tool、forbidden、structuredContent | 已实现 |
+| `McpEndpointTest` | HTTP 入口、协议版本校验、请求体上限 | 已实现 |
+| `McpSecurityTest` | `ignoreAuth` 拒绝、越权、限流、超时 | 计划 |
+| 集成测试 | sample-spring-platform 上跑真实只读工具 | 计划 |
+
+## 15. 交付阶段
+
+| 阶段 | 内容 | 退出条件 |
+|------|------|----------|
+| P0 | 模块拆分与契约 | 父模块 + runtime SDK + mcp 编译通过 |
+| P1 | 基线协议 + 只读工具 + Operation Registry | pi agent 能 `initialize`、列出并调用只读工具 |
+| P2 | 写工具 + 审计 + 限流 + `2026-07-28` 模式 | 审计可查，越权测试通过，新客户端可用 |
+| P3 | 其他框架适配、resources/prompts | 跨框架一致 |
+
+工具数量不在框架层限制；P1 用少量只读工具验证即可。
+
+## 16. 风险与待决
+
+| 编号 | 待决项 | 影响 | 建议 |
+|------|--------|------|------|
+| Q1 | 是否追加 Servlet 适配器 | 复用完整过滤器链 vs 框架耦合 | 当前不追加；有明确需求再评估 |
+| Q2 | `mcp.access` 是否注册为 catalog 资源 | 是否需要新增授权资源 | 目标态注册；P1 用 `ignorePermission` 过渡 |
+| Q3 | 输出类型解析覆盖范围 | 泛型/DTO 复杂时 warn 增多 | P1 只支持可解析类型；复杂工具用 `outputType` |
+| Q4 | 工具目录是否需要租户级差异 | 多租户 | 先按用户 grant 过滤；租户级后续扩展 |
+| Q5 | 是否允许 `publicAccess` 工具 | 安全 | 默认禁止；单独评审 |
+
+## 17. 附录：一次完整调用
+
+```text
+1. pi agent:
+   POST /mcp  (initialize)
+   → 服务端返回 protocolVersion=2025-11-25、capabilities.tools
+
+2. pi agent:
+   POST /mcp  (notifications/initialized)
+   → 202
+
+3. pi agent:
+   POST /mcp  (tools/call)
+   { "name": "permission_grant_role_get", "arguments": { "roleId": "r1" } }
+
+4. McpEndpoint:
+   解析 JSON-RPC；校验 MCP-Protocol-Version
+
+5. ConsoleAuthenticationFilter:
+   Bearer → SessionContext(user, tenant, workspace)
+
+6. McpProtocolService.toolsCall:
+   从 body 取 params.name
+   catalog.find("permission_grant_role_get")
+   authorizer.authorize(binding, context) = allow
+   inputValidator.validate(inputSchema, arguments)
+
+7. 进程内调用:
+   McpOperationRegistry.find("permission_grant_role_get") → handler.apply(...)
+
+8. 响应:
+   R.ok(PermissionGrantReplaceRequest)
+
+9. MCP 结果:
+   {
+     "content": [{ "type": "text", "text": "{...}" }],
+     "structuredContent": { ... },
+     "isError": false
+   }
+```
+
+整个过程中：
+
+- 没有第二个 HTTP 请求；
+- 没有拼接 host/port；
+- 没有跳过认证或授权；
+- pi agent 只知道 `/mcp` 一个地址。

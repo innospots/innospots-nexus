@@ -12,51 +12,12 @@
     </parent>
 
     <artifactId>innospots-nexus-ai</artifactId>
-    <packaging>jar</packaging>
+    <packaging>pom</packaging>
 
     <name>innospots-nexus-ai</name>
-    <description>AI 运行时宿主与 /ai 反向代理；Node runtime 作为独立 npm 包发布。</description>
+    <description>AI 能力聚合：Java 代理、Node runtime（非 Maven 模块）与 MCP Server。</description>
 
-    <dependencies>
-        <dependency>
-            <groupId>com.innospots</groupId>
-            <artifactId>innospots-nexus-console</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.glassfish.jersey.core</groupId>
-            <artifactId>jersey-common</artifactId>
-            <version>${jersey.version}</version>
-            <scope>test</scope>
-        </dependency>
-    </dependencies>
-
-    <build>
-        <plugins>
-            <plugin>
-                <groupId>io.smallrye</groupId>
-                <artifactId>jandex-maven-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>make-index</id>
-                        <goals>
-                            <goal>jandex</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-jar-plugin</artifactId>
-                <configuration>
-                    <archive>
-                        <manifestEntries>
-                            <Nexus-Ai-Runtime-Package>@innospots/nexus-ai-runtime</Nexus-Ai-Runtime-Package>
-                            <Nexus-Ai-Runtime-Version>${project.version}</Nexus-Ai-Runtime-Version>
-                            <Nexus-Ai-Node-Range>[22.19.0,)</Nexus-Ai-Node-Range>
-                        </manifestEntries>
-                    </archive>
-                </configuration>
-            </plugin>
-        </plugins>
-    </build>
+    <modules>
+        <module>innospots-nexus-ai-mcp</module>
+    </modules>
 </project>

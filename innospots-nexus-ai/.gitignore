@@ -1,8 +1,8 @@
-runtime/node_modules/
-runtime/dist/
-runtime/coverage/
-runtime/.pnpm-store/
+innospots-nexus-ai-runtime/node_modules/
+innospots-nexus-ai-runtime/dist/
+innospots-nexus-ai-runtime/coverage/
+innospots-nexus-ai-runtime/.pnpm-store/
 
 # 根 .gitignore 忽略了 scripts/；runtime 构建脚本需要入库
-!runtime/scripts/
-!runtime/scripts/**
+!innospots-nexus-ai-runtime/scripts/
+!innospots-nexus-ai-runtime/scripts/**

@@ -24,7 +24,7 @@ public final class ConsolePluginContributionDecoder
             "orderIndex", "entryPageKey", "modules");
     private static final Set<String> MODULE_FIELDS = Set.of(
             "moduleKey", "displayName", "description", "orderIndex", "entryPageKey",
-            "icon", "viewGroups", "operationGroups", "children");
+            "icon", "viewGroups", "operationGroups", "matchedUrls", "children");
     private static final Set<String> MENU_FIELDS = Set.of(
             "displayName", "description", "orderIndex", "entryPageKey", "icon", "children");
     private static final Set<String> GROUP_FIELDS = Set.of("group", "label");
@@ -89,6 +89,7 @@ public final class ConsolePluginContributionDecoder
                 optionalText(map.get("icon"), "icon"),
                 groupsOrDefault(optionalGroups(map.get("viewGroups")), defaultViewGroups()),
                 groupsOrDefault(optionalGroups(map.get("operationGroups")), defaultOperationGroups()),
+                stringList(map.get("matchedUrls"), "matchedUrls"),
                 children);
     }
 
@@ -183,8 +184,14 @@ public final class ConsolePluginContributionDecoder
         return values;
     }
 
-    private static <T> List<T> list(Object value, Function<Object, T> mapper, String field) {
+    private static List<String> stringList(Object value, String field) {
         if (value == null) {
+            return List.of();
+        }
+        return list(value, item -> text(item, field), field);
+    }
+
+    private static <T> List<T> list(Object value, Function<Object, T> mapper, String field) {        if (value == null) {
             return List.of();
         }
         if (!(value instanceof List<?>)) {

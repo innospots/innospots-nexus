@@ -14,6 +14,8 @@ const nextConfig: NextConfig = withShell({
   outputFileTracingRoot: PLATFORM_ROOT,
   /** 模块包为构建产物（dist-module），仅需转译其客户端入口 */
   transpilePackages: ["@innospots/ui-platform-app"],
+  /** AI SDK 仅在 Node 侧使用，不进入 client bundle */
+  serverExternalPackages: ["@innospots/nexus-ai-runtime"],
   /** 模块 server entry 在运行时读取后端地址（src/backend/config.ts） */
   env: {
     NEXT_PUBLIC_API_BASE_URL:

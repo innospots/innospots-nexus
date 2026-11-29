@@ -2,8 +2,10 @@ package com.innospots.nexus.core.plugin.contribution.console;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.innospots.nexus.base.exception.NexusException;
@@ -14,6 +16,7 @@ import com.innospots.nexus.core.plugin.status.PluginStatusCode;
  * console@2 递归贡献节点（MODULE 或 MENU，由 {@link #moduleKey()} 与 {@link #children()} 推导）。
  *
  * <p>MODULE 可以是仅承载子节点的分组，也可以直接携带 {@link #entryPageKey()} 成为可访问叶子。
+ * MODULE 还可通过 {@link #matchedUrls()} 声明请求 URL 归属，供 BFF 做 URL 级授权判断。
  * MENU 仅用于显式声明多页面模块下的菜单项；页面访问分组由请求侧 {@code grantGroup}
  * 与 MODULE {@link #viewGroups()} 对齐。</p>
  */
@@ -26,6 +29,7 @@ public record ConsoleContributeNode(
         String icon,
         List<ConsolePermissionGroupDeclaration> viewGroups,
         List<ConsolePermissionGroupDeclaration> operationGroups,
+        List<String> matchedUrls,
         List<ConsoleContributeNode> children
 ) {
 
@@ -37,11 +41,33 @@ public record ConsoleContributeNode(
 
     private static final Pattern KEY_PATTERN = Pattern.compile("[a-z][a-z0-9]*(?:-[a-z0-9]+)*");
     private static final Pattern GROUP_PATTERN = Pattern.compile("[a-z][a-z0-9]*(?:-[a-z0-9]+)*");
+    private static final Pattern MATCHED_URL_PATTERN = Pattern.compile("^/[A-Za-z0-9._~\\-/*{}]*$");
+    private static final int MAX_MATCHED_URLS = 64;
+    private static final int MAX_MATCHED_URL_LENGTH = 256;
+
+    /**
+     * 兼容未声明 {@code matchedUrls} 的调用者。
+     */
+    public ConsoleContributeNode(
+            String moduleKey,
+            I18nObject displayName,
+            I18nObject description,
+            int orderIndex,
+            String entryPageKey,
+            String icon,
+            List<ConsolePermissionGroupDeclaration> viewGroups,
+            List<ConsolePermissionGroupDeclaration> operationGroups,
+            List<ConsoleContributeNode> children
+    ) {
+        this(moduleKey, displayName, description, orderIndex, entryPageKey, icon,
+                viewGroups, operationGroups, List.of(), children);
+    }
 
     public ConsoleContributeNode {
         List<ConsoleContributeNode> normalizedChildren =
                 children == null ? List.of() : List.copyOf(children);
         children = normalizedChildren;
+        matchedUrls = normalizeMatchedUrls(matchedUrls);
         viewGroups = viewGroups == null ? List.of() : List.copyOf(viewGroups);
         operationGroups = operationGroups == null ? List.of() : List.copyOf(operationGroups);
         displayName = ConsoleI18n.copy(
@@ -73,6 +99,9 @@ public record ConsoleContributeNode(
         } else if (menuNode) {
             if (moduleKey != null) {
                 invalid("MENU node must not set moduleKey");
+            }
+            if (!matchedUrls.isEmpty()) {
+                invalid("MENU node must not set matchedUrls");
             }
             entryPageKey = requireKey(entryPageKey, "entryPageKey");
         } else {
@@ -116,6 +145,7 @@ public record ConsoleContributeNode(
                 null,
                 defaultGroups(viewGroups, ConsolePermissionDefaults.defaultViewGroups()),
                 defaultGroups(operationGroups, ConsolePermissionDefaults.defaultOperationGroups()),
+                List.of(),
                 List.copyOf(sorted));
     }
 
@@ -133,6 +163,7 @@ public record ConsoleContributeNode(
                 orderIndex,
                 entryPageKey,
                 icon,
+                List.of(),
                 List.of(),
                 List.of(),
                 List.of());
@@ -183,6 +214,7 @@ public record ConsoleContributeNode(
                 icon,
                 defaultGroups(viewGroups, ConsolePermissionDefaults.defaultViewGroups()),
                 ConsolePermissionDefaults.defaultOperationGroups(),
+                List.of(),
                 List.of());
     }
 
@@ -194,6 +226,33 @@ public record ConsoleContributeNode(
             return defaults;
         }
         return groups;
+    }
+
+    private static List<String> normalizeMatchedUrls(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        if (values.size() > MAX_MATCHED_URLS) {
+            invalid("matchedUrls supports at most " + MAX_MATCHED_URLS + " entries");
+        }
+        List<String> normalized = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String value : values) {
+            if (value == null || value.isBlank()) {
+                invalid("matchedUrls must not contain blank values");
+            }
+            String trimmed = value.trim();
+            if (trimmed.length() > MAX_MATCHED_URL_LENGTH
+                    || !trimmed.startsWith("/")
+                    || !MATCHED_URL_PATTERN.matcher(trimmed).matches()) {
+                invalid("invalid matchedUrls entry: " + value);
+            }
+            if (!seen.add(trimmed)) {
+                invalid("duplicate matchedUrls entry: " + trimmed);
+            }
+            normalized.add(trimmed);
+        }
+        return List.copyOf(normalized);
     }
 
     static String requireKey(String value, String field) {

@@ -21,6 +21,8 @@ spec:
           displayName:
             en: Main
           orderIndex: 0
+          matchedUrls:
+            - /api/ai/**
           viewGroups:
             - group: view
               label:
