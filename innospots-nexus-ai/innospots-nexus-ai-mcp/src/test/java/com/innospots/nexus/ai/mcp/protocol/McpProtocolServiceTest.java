@@ -55,9 +55,104 @@ class McpProtocolServiceTest {
 
         JsonNode tools = response.path("result").path("tools");
         assertThat(tools.isArray()).isTrue();
+        assertThat(tools).hasSize(2);
+        assertThat(tools).extracting(node -> node.path("name").asText())
+                .containsExactly("fixture_greeting", "other_echo");
+        assertThat(tools.get(0).path("inputSchema").path("properties").has("name")).isTrue();
+    }
+
+    @Test
+    void toolsListFilteredBySingleModule() throws Exception {
+        McpProtocolService service = service(AuthorizationDecision.allow(null), registry());
+
+        JsonNode response = service.handle(request("""
+                {"jsonrpc":"2.0","id":20,"method":"tools/list","params":{"modules":["fixture"]}}
+                """), context());
+
+        JsonNode tools = response.path("result").path("tools");
         assertThat(tools).hasSize(1);
         assertThat(tools.get(0).path("name").asText()).isEqualTo("fixture_greeting");
-        assertThat(tools.get(0).path("inputSchema").path("properties").has("name")).isTrue();
+    }
+
+    @Test
+    void toolsListDoesNotMatchDomainKey() throws Exception {
+        McpProtocolService service = service(AuthorizationDecision.allow(null), registry());
+
+        JsonNode byDomainKey = service.handle(request("""
+                {"jsonrpc":"2.0","id":21,"method":"tools/list",
+                 "params":{"modules":["other-domain"]}}
+                """), context());
+
+        assertThat(byDomainKey.path("result").path("tools")).isEmpty();
+
+        JsonNode byModuleKey = service.handle(request("""
+                {"jsonrpc":"2.0","id":211,"method":"tools/list",
+                 "params":{"modules":["other"]}}
+                """), context());
+
+        assertThat(byModuleKey.path("result").path("tools"))
+                .extracting(node -> node.path("name").asText())
+                .containsExactly("other_echo");
+    }
+
+    @Test
+    void toolsListAcceptsMultipleModules() throws Exception {
+        McpProtocolService service = service(AuthorizationDecision.allow(null), registry());
+
+        JsonNode response = service.handle(request("""
+                {"jsonrpc":"2.0","id":22,"method":"tools/list",
+                 "params":{"modules":["fixture","other"]}}
+                """), context());
+
+        assertThat(response.path("result").path("tools")).hasSize(2);
+    }
+
+    @Test
+    void toolsListAcceptsScalarModuleAndIgnoresCase() throws Exception {
+        McpProtocolService service = service(AuthorizationDecision.allow(null), registry());
+
+        JsonNode response = service.handle(request("""
+                {"jsonrpc":"2.0","id":23,"method":"tools/list","params":{"modules":"FIXTURE"}}
+                """), context());
+
+        assertThat(response.path("result").path("tools"))
+                .extracting(node -> node.path("name").asText())
+                .containsExactly("fixture_greeting");
+    }
+
+    @Test
+    void toolsListWithUnknownModuleReturnsEmptyArray() throws Exception {
+        McpProtocolService service = service(AuthorizationDecision.allow(null), registry());
+
+        JsonNode response = service.handle(request("""
+                {"jsonrpc":"2.0","id":24,"method":"tools/list","params":{"modules":["nope"]}}
+                """), context());
+
+        JsonNode tools = response.path("result").path("tools");
+        assertThat(tools.isArray()).isTrue();
+        assertThat(tools).isEmpty();
+    }
+
+    @Test
+    void toolsListWithEmptyModuleArrayReturnsAllVisibleTools() throws Exception {
+        McpProtocolService service = service(AuthorizationDecision.allow(null), registry());
+
+        JsonNode response = service.handle(request("""
+                {"jsonrpc":"2.0","id":25,"method":"tools/list","params":{"modules":[]}}
+                """), context());
+
+        assertThat(response.path("result").path("tools")).hasSize(2);
+    }
+
+    @Test
+    void toolsListModuleFilterDoesNotBypassAuthorization() throws Exception {
+        McpProtocolService service = service(AuthorizationDecision.deny("no grant"), registry());
+
+        JsonNode response = service.handle(request("""
+                {"jsonrpc":"2.0","id":26,"method":"tools/list","params":{"modules":["fixture"]}}
+                """), context());
+
+        assertThat(response.path("result").path("tools")).isEmpty();
     }
 
     @Test
@@ -105,6 +200,7 @@ class McpProtocolServiceTest {
         McpServerConfig config = config();
         EndpointGrantManager manager = new EndpointGrantManager();
         manager.registerResource(McpFixtureEndpoint.class);
+        manager.registerResource(McpFixtureEndpoint.OtherModuleEndpoint.class);
         McpToolCatalog catalog = new McpToolCatalogAssembler(
                 manager, config, new McpAnnotationSchemaBuilder(objectMapper), authorizer).assemble();
         return new McpProtocolService(
@@ -121,8 +217,13 @@ class McpProtocolServiceTest {
 
     private McpOperationRegistry registry() {
         return new McpOperationRegistry().register(
-                "fixture_greeting",
-                (context, arguments) -> R.ok(new McpFixtureEndpoint.Greeting("hello " + arguments.get("name"))));
+                        "fixture_greeting",
+                        (context, arguments) ->
+                                R.ok(new McpFixtureEndpoint.Greeting("hello " + arguments.get("name"))))
+                .register(
+                        "other_echo",
+                        (context, arguments) ->
+                                R.ok(new McpFixtureEndpoint.Greeting(String.valueOf(arguments.get("text")))));
     }
 
     private McpCallContext context() {

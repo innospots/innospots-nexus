@@ -67,6 +67,60 @@ class McpToolCatalogAssemblerTest {
         assertThat(catalog.visibleTo(context)).hasSize(1);
     }
 
+    @Test
+    void groupsToolsByEndpointModule() {
+        McpToolCatalog catalog = assemble(new McpToolSelection(
+                false, Set.of(), Set.of(), Set.of(), false));
+
+        assertThat(catalog.byModule()).containsOnlyKeys("fixture");
+        assertThat(catalog.byModule().get("fixture"))
+                .extracting(McpToolBinding::name)
+                .containsExactly("fixture_greeting");
+    }
+
+    @Test
+    void moduleSelectorFiltersByEndpointModuleKey() {
+        McpToolCatalog catalog = assemble(new McpToolSelection(
+                false, Set.of(), Set.of(), Set.of(), false));
+        var context = new McpToolAccessContext(
+                "workspace-1",
+                new AuthorizationSubject("user-1", Set.of(), Set.of(), false),
+                false);
+
+        assertThat(catalog.visibleTo(context, McpToolModuleSelector.of(Set.of("fixture"))))
+                .extracting(McpToolBinding::name)
+                .containsExactly("fixture_greeting");
+        assertThat(catalog.visibleTo(context, McpToolModuleSelector.of(Set.of("TEST")))).isEmpty();
+        assertThat(catalog.visibleTo(context, McpToolModuleSelector.of(Set.of("nope")))).isEmpty();
+        assertThat(catalog.visibleTo(context, McpToolModuleSelector.ALL)).hasSize(1);
+    }
+
+    @Test
+    void moduleSelectorIgnoresCaseAndBlankValues() {
+        assertThat(McpToolModuleSelector.of(Set.of(" FIXTURE ", " ")).modules())
+                .containsExactly("fixture");
+        assertThat(McpToolModuleSelector.of(Set.of()).isAll()).isTrue();
+        assertThat(McpToolModuleSelector.of(null).isAll()).isTrue();
+    }
+
+    @Test
+    void groupsVisibleToolsByEndpointModule() {
+        ConsoleResourcePermissionAuthorizer delegate = mock(ConsoleResourcePermissionAuthorizer.class);
+        when(delegate.authorizeEndpoint(any(), any(), any())).thenReturn(AuthorizationDecision.deny("no grant"));
+        McpToolAuthorizer authorizer = new McpToolAuthorizer(delegate);
+        McpToolCatalog catalog = assembler(authorizer, new McpToolSelection(
+                false, Set.of(), Set.of(), Set.of(), false)).assemble();
+
+        var context = new McpToolAccessContext(
+                "workspace-1",
+                new AuthorizationSubject("user-1", Set.of(), Set.of(), false),
+                false);
+
+        assertThat(catalog.byModule()).containsOnlyKeys("fixture");
+        assertThat(catalog.visibleByModule(context)).isEmpty();
+        assertThat(catalog.visibleByModule(context, McpToolModuleSelector.of(Set.of("fixture")))).isEmpty();
+    }
+
     private McpToolCatalog assemble(McpToolSelection selection) {
         ConsoleResourcePermissionAuthorizer delegate = mock(ConsoleResourcePermissionAuthorizer.class);
         when(delegate.authorizeEndpoint(any(), any(), any())).thenReturn(AuthorizationDecision.allow(null));

@@ -43,6 +43,30 @@ public class McpFixtureEndpoint {
     }
 
     /**
+     * 与 {@link McpFixtureEndpoint} 不同模块与领域的 tool，用于验证领域筛选。
+     */
+    @EndpointModule(value = "other", domain = "other-domain")
+    @Path("/test/mcp/other")
+    public static class OtherModuleEndpoint {
+
+        @GET
+        @Path("/echo")
+        @EndpointGrant(action = EndpointGrantAction.READ, name = "other.echo")
+        @McpTool(
+                name = "other_echo",
+                title = "Other echo",
+                description = "Echoes the given text.",
+                hint = McpToolHint.READ_ONLY)
+        public R<Greeting> echo(
+                @QueryParam("text")
+                @Parameter(required = true, description = "Text to echo")
+                @Schema(description = "Text to echo") String text
+        ) {
+            return R.ok(new Greeting(text));
+        }
+    }
+
+    /**
      * 测试用返回类型。
      *
      * @param message 问候文本

@@ -1,5 +1,6 @@
 package com.innospots.nexus.ai.mcp.protocol;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -15,6 +16,7 @@ import com.innospots.nexus.ai.mcp.schema.McpInputValidator;
 import com.innospots.nexus.ai.mcp.security.McpToolAuthorizer;
 import com.innospots.nexus.ai.mcp.tool.McpToolBinding;
 import com.innospots.nexus.ai.mcp.tool.McpToolCatalog;
+import com.innospots.nexus.ai.mcp.tool.McpToolModuleSelector;
 import com.innospots.nexus.base.domain.response.R;
 import com.innospots.nexus.base.exception.NexusException;
 import com.innospots.nexus.console.mcp.McpToolHint;
@@ -32,6 +34,9 @@ public final class McpProtocolService {
     private static final Logger LOG = LoggerFactory.getLogger(McpProtocolService.class);
     private static final String SERVER_NAME = "nexus-mcp";
     private static final String SERVER_VERSION = "0.1.0-SNAPSHOT";
+
+    /** `tools/list` 的模块筛选参数名（本 Server 扩展，非 MCP 规范）。 */
+    static final String MODULES_PARAM = "modules";
 
     private final McpServerConfig config;
     private final McpToolCatalog catalog;
@@ -85,7 +90,7 @@ public final class McpProtocolService {
         return switch (method) {
             case "initialize" -> result(id, initialize());
             case "ping" -> result(id, objectMapper.createObjectNode());
-            case "tools/list" -> result(id, toolsList(context));
+            case "tools/list" -> result(id, toolsList(request, context));
             case "tools/call" -> {
                 String toolName = request.path("params").path("name").asText("");
                 if (catalog.find(toolName).isEmpty()) {
@@ -126,8 +131,9 @@ public final class McpProtocolService {
         return result;
     }
 
-    private ObjectNode toolsList(McpCallContext context) {
-        List<McpToolBinding> tools = catalog.visibleTo(context.accessContext());
+    private ObjectNode toolsList(JsonNode request, McpCallContext context) {
+        McpToolModuleSelector selector = moduleSelector(request.path("params"));
+        List<McpToolBinding> tools = catalog.visibleTo(context.accessContext(), selector);
         ObjectNode result = objectMapper.createObjectNode();
         ArrayNode array = result.putArray("tools");
         for (McpToolBinding binding : tools) {
@@ -147,6 +153,32 @@ public final class McpProtocolService {
             annotations.put("idempotentHint", idempotent(binding));
         }
         return result;
+    }
+
+    /**
+     * 解析 `tools/list` 的模块筛选参数。
+     *
+     * <p>接受 {@code params.modules} 数组；为兼容单值调用也接受字符串。
+     * 缺省或空数组表示不筛选。模块键匹配 {@code @EndpointModule#value()}，忽略大小写。</p>
+     */
+    private McpToolModuleSelector moduleSelector(JsonNode params) {
+        JsonNode modulesNode = params.path(MODULES_PARAM);
+        if (modulesNode.isMissingNode() || modulesNode.isNull()) {
+            return McpToolModuleSelector.ALL;
+        }
+        if (modulesNode.isTextual()) {
+            return McpToolModuleSelector.of(List.of(modulesNode.asText()));
+        }
+        if (!modulesNode.isArray()) {
+            return McpToolModuleSelector.ALL;
+        }
+        List<String> modules = new ArrayList<>();
+        for (JsonNode node : modulesNode) {
+            if (node.isTextual() && !node.asText().isBlank()) {
+                modules.add(node.asText());
+            }
+        }
+        return McpToolModuleSelector.of(modules);
     }
 
     private ObjectNode toolsCall(JsonNode request, McpCallContext context) {
