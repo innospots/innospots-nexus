@@ -18,26 +18,20 @@
     <description>将显式标注的 REST endpoint 暴露为 MCP tools；与 console/API 同 JVM，进程内分发。</description>
 
     <dependencies>
+        <!--
+          jackson-databind、jakarta.ws.rs-api、microprofile-openapi-api 经
+          console -> plugin -> core -> base 传递可用；slf4j-api 由 parent 统一声明，
+          此处不重复定义。
+        -->
         <dependency>
             <groupId>com.innospots</groupId>
             <artifactId>innospots-nexus-console</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>jakarta.ws.rs</groupId>
-            <artifactId>jakarta.ws.rs-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.microprofile.openapi</groupId>
-            <artifactId>microprofile-openapi-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-api</artifactId>
-        </dependency>
+        <!--
+          测试需要构造 jakarta.ws.rs.core.Response 等对象，这要求运行时能通过
+          RuntimeDelegate 找到 JAX-RS 实现；console 的 jersey-common 是 test scope，
+          不会传递，因此本模块单独声明。
+        -->
         <dependency>
             <groupId>org.glassfish.jersey.core</groupId>
             <artifactId>jersey-common</artifactId>
