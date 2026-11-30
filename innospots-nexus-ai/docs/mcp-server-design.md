@@ -15,7 +15,7 @@ console/API **同一 JVM** 内完成进程内调用，不经过 HTTP loopback。
 
 > 本文是在一轮 `grill-me` 之后修订的版本；已确认的决策见 §3，仍未闭合的问题见 §16。
 
-## 1.1 实现状态（2026-11-29）
+## 1.1 实现状态（2026-11-30）
 
 | 能力 | 状态 |
 |------|------|
@@ -26,6 +26,8 @@ console/API **同一 JVM** 内完成进程内调用，不经过 HTTP loopback。
 | `McpEndpoint`：`initialize` / `tools/list` / `tools/call`（`2025-11-25`） | 已实现 |
 | `McpToolAuthorizer`（复用 console authorizer） | 已实现 |
 | `McpOperationRegistry` 进程内调用 | 已实现 |
+| `tools/list` 的 `modules` 模块筛选扩展（见 §8.9） | 已实现 |
+| `McpToolCatalog` 按模块分组（`byModule` / `visibleByModule`） | 已实现 |
 | `McpEndpointTest` / `McpProtocolServiceTest` / schema/catalog tests | 已实现 |
 | `2026-07-28` 无状态模式 | 计划（P2） |
 | 工具访问审计 / 限流 / 并发 / 超时执行 | 计划（P2） |
@@ -88,6 +90,7 @@ console/API **同一 JVM** 内完成进程内调用，不经过 HTTP loopback。
 | D8 | 协议基线 | `2025-11-25`（pi-mcp 1.6.1 最高支持）；`2026-07-28` 作为后续模式 |
 | D9 | 模块归属 | `innospots-nexus-ai-mcp`，父模块 `innospots-nexus-ai` |
 | D10 | 框架依赖 | mcp 模块零框架依赖；默认用具体 `McpOperationRegistry`，不提前抽象端口 |
+| D11 | 按模块加载 | 模块键取自 `@EndpointModule#value()`；通过 `tools/list` 的可选 `params.modules` 扩展与 catalog 分组 API 实现，不改标准响应结构 |
 
 ## 4. 总体架构
 
@@ -280,12 +283,24 @@ public interface McpToolCatalog {
     List<McpToolBinding> all();
 
     List<McpToolBinding> visibleTo(McpToolAccessContext context);
+
+    // 按模块键（@EndpointModule#value()）筛选；ALL 表示不筛选
+    List<McpToolBinding> visibleTo(McpToolAccessContext context, McpToolModuleSelector selector);
+
+    // 按模块键分组，键有序；分组内仍按 tool 名排序
+    Map<String, List<McpToolBinding>> byModule();
+
+    Map<String, List<McpToolBinding>> visibleByModule(McpToolAccessContext context);
+
+    Map<String, List<McpToolBinding>> visibleByModule(McpToolAccessContext context, McpToolModuleSelector selector);
 }
 ```
 
 - 不可变快照；启动期构建，配置重载时整体替换。
 - `all()` 按名称稳定排序，保证 `tools/list` 顺序确定。
 - 工具数量不设固定上限；由标注与配置决定。
+- 带 `selector` 的重载固定为**先授权过滤、再按模块筛选**，模块参数不能绕过准入；
+  详见 §8.9。
 
 ### 6.4 进程内调用
 
@@ -390,13 +405,17 @@ sort by name
 - `allowlist.enabled=false` 不是“暴露一切”，而是“暴露全部已标注的”。
 - 未标注的 endpoint 没有开关可以打开；这是硬约束。
 - 不设固定工具数量上限；需要限制时由部署配置自行控制。
+- 工具目录另可按 `@EndpointModule#value()` 分组（`byModule()` / `visibleByModule()`），
+  并在 `tools/list` 用 `params.modules` 做请求级投影；分组不改变暴露面，见 §8.9。
 
 ### 7.4 工具命名
 
 - 使用 `@McpTool.name`。
 - 允许字符：`[A-Za-z0-9_.-]`，长度 1–128。
 - 同一 Server 内唯一；冲突直接失败，不做静默改名。
-- 建议：`<domain>_<resource>_<action>`，例如 `permission_grant_role_get`。
+- 建议：`<module>_<resource>_<action>`，例如 `permission_grant_role_get`。
+  模块段取 `@EndpointModule#value()`，使命名前缀与 `params.modules` 的筛选键一致，
+  便于客户端即使不传 `modules` 也能按前缀自行分组。
 
 ### 7.5 `inputSchema` 生成
 
@@ -626,6 +645,104 @@ if T 是 TypeVariable / Object / 无法解析:
 - 当前 `innospots-nexus-ai-runtime/src/tool/mcp.ts` 已实现该模式。
 - 由于客户端最高支持 `2025-11-25`，P1 必须提供该版本的 `initialize` 流程。
 
+### 8.9 `tools/list` 的 `modules` 模块筛选扩展
+
+MCP 规范没有“按模块加载工具”的概念，标准 `tools/list` 只接受可选 `cursor`。
+但 Nexus 的工具天然按 `@EndpointModule#value()` 分模块（`role`、`user`、`dictionary`…），
+需要一种方式让调用方只取某个模块的工具，而不必每次都拿全量 schema。
+
+实现方式是**可选参数扩展**，不新增 method、不新增 URL、不改响应结构：
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"modules":["role","user"]}}
+```
+
+#### 为什么放在 `params` 而不是新开 REST
+
+| 方案 | 模型/Agent 可用 | 标准兼容 | 结论 |
+|------|----------------|----------|------|
+| 新增 `GET /mcp/tools` | 否，客户端不会去猜 URL | 破坏单端点约定 | 否决 |
+| 新增 JSON-RPC method 如 `nexus/tools/list` | 仅私有客户端 | 需客户端改造 | 否决 |
+| `tools/list` 的可选 `params.modules` | 是（不传即标准行为） | 标准客户端忽略未知参数 | **采纳** |
+
+`params` 是 JSON-RPC 的开放扩展位；规范未定义 `modules`，客户端不传时行为与标准
+完全一致，传了则退化到“筛选后的标准响应”。响应体仍是标准 `tools/list` 结构，
+**不额外注入 `moduleKey` 字段**。
+
+#### 行为约定
+
+| 输入 | 结果 |
+|------|------|
+| 无 `modules` / `null` | 全部可见 tool（标准行为） |
+| `"modules": []` | 全部可见 tool（等价于不筛选） |
+| `"modules": ["role"]` | 仅 `role` 模块的可见 tool |
+| `"modules": ["role","user"]` | 两个模块的并集 |
+| `"modules": "role"` | 单值字符串，等价于单元素数组 |
+| `"modules": ["nope"]` | `tools: []`，不报错 |
+| `"modules": ["Role"]` | 忽略大小写，等同 `role` |
+| `"modules": ["", "  "]` | 归一化后为空，等价于不筛选 |
+
+- 匹配 `@EndpointModule#value()`（即 `moduleKey`），**不匹配** `domain()`；
+  与 catalog 的 `byModule()` 分组键保持同一语义。
+- 模块键比较忽略大小写与首尾空白；归一化后为空的值被丢弃。
+- 非字符串元素（数字、对象等）被忽略，不报错。
+- `modules` 不是数组也不是字符串时为不筛选，不报 `-32602`——保持“未知参数不打断标准客户端”的原则。
+
+#### 与授权的关系
+
+**模块筛选发生在授权过滤之后，不构成越权通道。**
+
+```text
+POST /mcp (tools/list, params.modules)
+  → ConsoleAuthenticationFilter 认证
+  → McpProtocolService.toolsList
+       selector = parse(params.modules)        ← 解析筛选条件
+       catalog.visibleTo(context, selector)    ← 内部顺序：matches → authorize
+  → 返回筛选后的可见列表
+```
+
+对应实现：
+
+```java
+public List<McpToolBinding> visibleTo(McpToolAccessContext context, McpToolModuleSelector selector) {
+    McpToolModuleSelector effective = selector == null ? McpToolModuleSelector.ALL : selector;
+    return bindings.values().stream()
+            .filter(effective::matches)
+            .filter(binding -> authorizer.authorize(binding, context).allowed())
+            .toList();
+}
+```
+
+- 两个 `filter` 的顺序是有意的：先算模块命中（纯内存比较），再调 authorizer，
+  避免对明显不匹配的 tool 发起无谓的授权调用。
+- 但语义上**没有任何授权被跳过**：不在 `modules` 里的 tool 本来就不会被返回，
+  在 `modules` 里的 tool 仍必须通过 `authorize`。测试
+  `toolsListModuleFilterDoesNotBypassAuthorization` 锁定该行为。
+- 与 D6 一致：模块参数只缩小**返回范围**，不放大**权限**。
+
+#### 与 Agent allowlist 的分工
+
+两者不重叠，职责不同：
+
+| 机制 | 层级 | 作用 | 谁能改 |
+|------|------|------|--------|
+| `McpToolSelection.include` | 服务端启动配置 | 决定 tool **是否被构建进目录**（暴露面） | 部署方 |
+| `params.modules` | 单次请求 | 决定本次**返回哪些**已进入目录的 tool | 调用方 |
+
+即：allowlist 关闭的 tool 不因 `modules` 命中而出现；`modules` 只做结果集投影。
+
+因此“按模块控制暴露给模型的工具集”的推荐做法仍是 **Agent 侧配置 allowlist**；
+`modules` 用于减少单次 `tools/list` 的 schema 体积（工具多时省 token）与前端按模块浏览。
+
+#### 兼容性风险
+
+- 私有扩展一旦被外部客户端依赖，后续若迁移到 `2026-07-28` 的 `server/discover`
+  语义，需要重新定义筛选入口。**当前仅作为 P1 私有扩展，不写入版本兼容矩阵。**
+- 若未来标准引入工具分组/命名空间概念，优先采用标准字段，并把 `modules`
+  标记为 deprecated，而不是双向兼容。
+- `McpToolModuleSelector` 是本模块的选择器类型，不进入 `McpToolBinding`，
+  避免把“查询条件”固化进“工具元数据”。
+
 ## 9. 调用链
 
 ### 9.1 启动期
@@ -649,9 +766,12 @@ POST /mcp (tools/list)
   → ConsoleAuthenticationFilter 认证
   → McpEndpoint 解析 JSON-RPC
   → McpProtocolService.toolsList
-       catalog.visibleTo(context)
-       for each binding: authorizer.authorize(binding, context)
-  → 返回可见 tool 列表
+       selector = parse(params.modules)        // 见 §8.9；缺省为 ALL
+       catalog.visibleTo(context, selector)
+         for each binding:
+           selector.matches(binding)           // 模块键命中
+           authorizer.authorize(binding, context)
+  → 返回可见（且命中模块）的 tool 列表
 ```
 
 ### 9.3 `tools/call`
@@ -925,9 +1045,9 @@ nexus:
 
 | 测试 | 内容 | 状态 |
 |------|------|------|
-| `McpToolCatalogAssemblerTest` | 注解识别、未标注拒绝、allowlist 开关、可见性过滤 | 已实现 |
+| `McpToolCatalogAssemblerTest` | 注解识别、未标注拒绝、allowlist 开关、可见性过滤、按模块分组与筛选 | 已实现 |
 | `McpAnnotationSchemaBuilderTest` | path/query/body、`@Schema`、`R<T>` 解包 | 已实现 |
-| `McpProtocolServiceTest` | initialize/list/call、unknown tool、forbidden、structuredContent | 已实现 |
+| `McpProtocolServiceTest` | initialize/list/call、unknown tool、forbidden、structuredContent、`params.modules` 各输入形态 | 已实现 |
 | `McpEndpointTest` | HTTP 入口、协议版本校验、请求体上限 | 已实现 |
 | `McpSecurityTest` | `ignoreAuth` 拒绝、越权、限流、超时 | 计划 |
 | 集成测试 | sample-spring-platform 上跑真实只读工具 | 计划 |
@@ -952,6 +1072,7 @@ nexus:
 | Q3 | 输出类型解析覆盖范围 | 泛型/DTO 复杂时 warn 增多 | P1 只支持可解析类型；复杂工具用 `outputType` |
 | Q4 | 工具目录是否需要租户级差异 | 多租户 | 先按用户 grant 过滤；租户级后续扩展 |
 | Q5 | 是否允许 `publicAccess` 工具 | 安全 | 默认禁止；单独评审 |
+| Q6 | `params.modules` 扩展是否长期保留 | 私有扩展，迁移 `2026-07-28` 时需重新定义入口 | P1 保留；标准出现工具分组概念时改用标准字段并弃用本扩展（见 §8.9） |
 
 ## 17. 附录：一次完整调用
 
