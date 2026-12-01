@@ -43,11 +43,18 @@ public final class LoginCaptchaGate {
     /**
      * 发放登录用图形验证码。
      *
+     * <p>策略关闭时不签发：前端以「能否拿到验证码」判断是否展示验证码控件，
+     * 关闭后仍签发会让登录页继续要求输入一个后端根本不校验的验证码。</p>
+     *
      * @param realm     平台或租户域
      * @param clientKey 客户端事务键；空白时自动生成
      */
     public AuthCaptchaVo issueForLogin(SecurityRealm realm, String clientKey) {
         Checks.notNull(realm, "realm");
+        if (!isRequired(realm)) {
+            throw ConsoleExceptions.build(
+                    NexusStatusCode.RESOURCE_NOT_FOUND, "登录验证码未启用");
+        }
         String resolvedClientKey = clientKey == null || clientKey.isBlank()
                 ? UUID.randomUUID().toString()
                 : clientKey;
