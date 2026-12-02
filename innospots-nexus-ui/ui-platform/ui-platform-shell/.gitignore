@@ -11,3 +11,6 @@ dist
 public/modules/*
 !public/modules/.gitkeep
 next-env.d.ts
+
+# AI SDK 运行态数据目录（含 secrets.env、sessions、audit 等，绝不提交）
+.nexus-ai/
