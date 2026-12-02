@@ -128,13 +128,21 @@ export function PlatformLoginForm() {
 
     const refreshCaptcha = useCallback(async () => {
         try {
-            const data = await postJson<CaptchaVo>("/public/auth/captcha/issue", {
+            const data = await postJson<CaptchaVo | null>("/public/auth/captcha/issue", {
                 clientKey: captcha?.clientKey ?? "",
             });
+            // 后端在 login-captcha-enabled=false 时返回空载荷：不展示验证码。
+            if (!data || !data.imageBase64) {
+                setCaptcha(null);
+                setCaptchaCode("");
+                setShowCaptcha(false);
+                return;
+            }
             setCaptcha(data);
             setCaptchaCode("");
             setShowCaptcha(true);
         } catch {
+            setCaptcha(null);
             setShowCaptcha(false);
         }
     }, [captcha]);
@@ -142,12 +150,18 @@ export function PlatformLoginForm() {
     useEffect(() => {
         void (async () => {
             try {
-                const data = await postJson<CaptchaVo>("/public/auth/captcha/issue", {
+                const data = await postJson<CaptchaVo | null>("/public/auth/captcha/issue", {
                     clientKey: "",
                 });
+                if (!data || !data.imageBase64) {
+                    setCaptcha(null);
+                    setShowCaptcha(false);
+                    return;
+                }
                 setCaptcha(data);
                 setShowCaptcha(true);
             } catch {
+                setCaptcha(null);
                 setShowCaptcha(false);
             }
         })();
