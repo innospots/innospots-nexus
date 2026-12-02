@@ -13,3 +13,4 @@ spring:
         - classpath:schema/nexus-plugin-h2.sql
         - classpath:schema/nexus-console-h2.sql
         - classpath:schema/nexus-platform-h2.sql
+        - classpath:schema/nexus-sample-h2.sql

@@ -23,7 +23,14 @@
     </properties>
 
     <build>
-        <!-- 配置打进发行包 config/，thin jar 仅保留 schema 等 classpath 资源（主类由 bin/setenv.sh 指定） -->
+        <!--
+          配置打进发行包 config/，thin jar 仅保留 schema 等 classpath 资源（主类由 bin/setenv.sh 指定）。
+
+          META-INF/innos-resources/** 是 classpath 插件声明，必须留在 jar 内，
+          否则 plugin runtime 扫不到该模块的 domain / MODULE 与权限组；
+          因此单独声明一个不放行的 resource 目录（excludes 优先于 includes，
+          无法在同一 resource 里用 include 抵回）。
+        -->
         <resources>
             <resource>
                 <directory>src/main/resources</directory>
@@ -34,6 +41,13 @@
                     <exclude>**/*.txt</exclude>
                     <exclude>**/*.xml</exclude>
                 </excludes>
+            </resource>
+            <resource>
+                <directory>src/main/resources/META-INF/innos-resources</directory>
+                <targetPath>META-INF/innos-resources</targetPath>
+                <includes>
+                    <include>**/*</include>
+                </includes>
             </resource>
         </resources>
         <pluginManagement>

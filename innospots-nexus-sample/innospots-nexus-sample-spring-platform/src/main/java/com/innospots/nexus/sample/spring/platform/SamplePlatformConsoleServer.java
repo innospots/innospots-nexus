@@ -3,13 +3,13 @@ package com.innospots.nexus.sample.spring.platform;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-import com.innospots.nexus.spring.platform.EnableNexusPlatform;
+import com.innospots.nexus.sample.spring.platform.EnableNexusSamplePlatform;
 
 /**
  * 示例：运营平台控制台可执行入口。
  */
 @SpringBootApplication
-@EnableNexusPlatform
+@EnableNexusSamplePlatform
 public class SamplePlatformConsoleServer {
 
     /**

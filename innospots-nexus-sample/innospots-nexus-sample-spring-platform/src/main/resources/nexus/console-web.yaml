@@ -23,9 +23,13 @@ nexus:
         # dev-session：仅当 security.enabled=false 时生效；注入固定 SessionContext（本地调试）。
         # 本模块为运营平台（platform）示例：realm 须为 PLATFORM，与平台登录令牌域一致。
         # 生产务必保持 dev-session.enabled=false；建议配合 spring.profiles.active 含 dev。
+        #
+        # user-id 必须是 nx_admin_user.admin_user_id 的真实值（bootstrap 按 UUID 生成），
+        # 不能写 "1"。脚本通过 NEXUS_CONSOLE_WEB_DEV_SESSION_USER_ID 注入；
+        # Maven filter 关闭时这里的占位符按字面量处理，因此用环境变量默认值兜底。
         dev-session:
           enabled: true
-          user-id: "1"
+          user-id: ${NEXUS_CONSOLE_WEB_DEV_SESSION_USER_ID:1}
           tenant-id: dev-tenant
           # workspace-id: dev-workspace   # TENANT 会话可不配；WORKSPACE 会话须配置
           project-id: dev-project

@@ -23,6 +23,15 @@
             <artifactId>innospots-nexus-spring-platform</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.innospots</groupId>
+            <artifactId>innospots-nexus-spring-ai-mcp</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.innospots</groupId>
+            <artifactId>innospots-nexus-sample-platform</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
             <scope>runtime</scope>

@@ -47,6 +47,13 @@ roles:
       - domain: operation
         module: organization
         grantGroups: [view, operate, create, update, status, assign, revoke]
+      # 示例领域扩展（与 innospots-nexus-sample-platform 的 plugin-declaration.yaml 对齐）
+      - domain: sample
+        module: sample
+        grantGroups: [view, operate, create]
+      - domain: sample
+        module: ai
+        grantGroups: [view, operate]
 
   - roleCode: operator
     roleName: 系统运营

@@ -97,15 +97,15 @@ class ConsoleBootstrapDataIntegrationTest {
                 """);
         assertThat(catalogModules)
                 .as("bootstrap catalog modules")
-                .hasSize(8)
+                .hasSize(10)
                 .allSatisfy(module -> {
                     assertThat(module.get("status")).isEqualTo("ENABLED");
-                    assertThat(module.get("domain_key")).isIn("system", "operation");
+                    assertThat(module.get("domain_key")).isIn("system", "operation", "sample");
                 });
         assertThat(catalogModules.stream().map(module -> module.get("module_key")).toList())
                 .containsExactlyInAnyOrder(
                         "settings", "theme", "logger", "dictionary", "plugin",
-                        "role", "user", "organization");
+                        "role", "user", "organization", "sample", "ai");
 
         Map<String, String> roleIdByCode = new LinkedHashMap<>();
         for (RoleDefinition definition : roles) {
@@ -229,7 +229,8 @@ class ConsoleBootstrapDataIntegrationTest {
                 SELECT COUNT(*) FROM nx_role_binding WHERE subject_type = 'USER'
                 """, Long.class)).isEqualTo(3L);
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM nx_permission_grant", Long.class)).isEqualTo(59L);
+                // 内置模块授权 + sample 领域授权（sample: view/operate/create，ai: view/operate）
+                "SELECT COUNT(*) FROM nx_permission_grant", Long.class)).isEqualTo(64L);
 
         assertNoDuplicatedGrants();
     }

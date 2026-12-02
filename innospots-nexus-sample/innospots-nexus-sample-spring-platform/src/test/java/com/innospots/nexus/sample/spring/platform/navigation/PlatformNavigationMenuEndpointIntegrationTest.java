@@ -282,6 +282,7 @@ class PlatformNavigationMenuEndpointIntegrationTest {
                 .containsExactly("nav-platform-users", "nav-platform-invites", "nav-platform-access-requests");
 
         // system 分组下没有任何已授权页面：整组必须隐藏，避免出现空白入口。
+        // AI 助手页面的路由注册由前端 menus 承担，不占用后端导航位。
         assertThat(findMenuByKey(menus, "system"))
                 .as("ungranted system group must stay hidden")
                 .isNull();

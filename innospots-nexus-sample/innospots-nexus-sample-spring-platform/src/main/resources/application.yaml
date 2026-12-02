@@ -15,6 +15,7 @@ spring:
       - optional:classpath:nexus/console-web.yaml
       - optional:classpath:nexus/console-openapi.yaml
       - optional:classpath:nexus/console-plugins.yaml
+      - optional:classpath:nexus/console-ai-mcp.yaml
       # 本地覆盖：可选放置同名文件，例如 optional:file:./config/nexus/console-web.yaml
 
 server:

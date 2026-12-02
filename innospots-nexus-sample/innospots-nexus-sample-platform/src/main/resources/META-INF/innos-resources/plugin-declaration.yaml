@@ -1,0 +1,77 @@
+apiVersion: nexus.plugin/v1
+kind: Plugin
+metadata:
+  pluginId: com.innospots.nexus.sample.platform.console
+  version: "0.1.0"
+spec:
+  apiVersion: 1
+  displayName:
+    en: Sample Platform Extension
+    zh: 示例平台扩展
+  description:
+    en: Sample domain extension demonstrating announcements with MCP tool exposure.
+    zh: 示例领域扩展，演示公告领域与 MCP 工具暴露。
+  tags:
+    kind: entry
+    domain: sample
+    module: console
+    realm: platform
+  contributions:
+    - type: console
+      majorVersion: 2
+      domainKey: sample
+      displayName:
+        en: Sample Management
+        zh: 示例管理
+      description:
+        en: Sample announcements domain for demonstrating domain extension, grants, and MCP tools.
+        zh: 示例公告领域，用于演示领域扩展、权限组与 MCP 工具。
+      orderIndex: 90
+      modules:
+        - moduleKey: sample
+          displayName:
+            en: Sample announcements
+            zh: 示例公告
+          description:
+            en: Publish and browse sample announcements.
+            zh: 发布与浏览示例公告。
+          orderIndex: 10
+          entryPageKey: sample-announcements
+          icon: megaphone
+          viewGroups:
+            - group: view
+              label:
+                en: Browse announcements
+                zh: 浏览公告
+          operationGroups:
+            - group: operate
+              label:
+                en: Operations
+                zh: 操作
+            - group: create
+              label:
+                en: Publish announcements
+                zh: 发布公告
+          children: []
+        # AI 助手：使用内置 ChatInput 的对话示例页（前端 /console/ai/chat）。
+        - moduleKey: ai
+          displayName:
+            en: AI Assistant
+            zh: AI 助手
+          description:
+            en: Conversational assistant built on the built-in ChatInput component.
+            zh: 基于内置 ChatInput 组件的对话助手示例。
+          orderIndex: 20
+          entryPageKey: ai-chat
+          icon: sparkles
+          viewGroups:
+            - group: view
+              label:
+                en: Use the assistant
+                zh: 使用助手
+          operationGroups:
+            - group: operate
+              label:
+                en: Operations
+                zh: 操作
+          children: []

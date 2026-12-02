@@ -1,0 +1,22 @@
+# Nexus MCP Server 示例配置（spring-platform sample）
+#
+# 只决定“哪些已标注 @McpTool 的 endpoint 被暴露为 tool”，不决定“谁有权限调用”；
+# 调用权限仍由 console 的认证与授权过滤器做权威判定。
+nexus:
+  ai:
+    mcp:
+      enabled: true
+      tools:
+        # allowlist 关闭时暴露全部已标注 @McpTool 的工具。
+        # 生产建议改为 enabled: true 并显式列出 include，避免误暴露新增工具。
+        allowlist-enabled: false
+        include: []
+        exclude: []
+        public-tools: []
+        strict-output-schema: false
+      limits:
+        request-bytes: 1048576
+        response-bytes: 262144
+        tool-timeout-ms: 10000
+        concurrent-calls: 16
+        calls-per-minute: 60

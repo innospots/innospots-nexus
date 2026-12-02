@@ -34,6 +34,7 @@ menus:
     icon: settings
     order: 3
     children:
+      - { id: nav-ai-chat, type: page, pageId: ai-chat, title: AI 助手, layout: admin, domainKey: sample, moduleKey: ai, viewGroup: view }
       - { id: nav-system-settings, type: page, pageId: system-settings, title: 系统设置, layout: admin, domainKey: system, moduleKey: settings, viewGroup: view }
       - { id: nav-themes, type: page, pageId: themes, title: 主题选择, layout: admin, domainKey: system, moduleKey: theme, viewGroup: view }
       - { id: nav-plugins, type: page, pageId: plugin-list, title: 插件管理, layout: admin, domainKey: system, moduleKey: plugin, viewGroup: view }
