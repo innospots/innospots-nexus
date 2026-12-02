@@ -35,7 +35,6 @@ logs
 .cursor/
 .agents/
 .workbuddy/
-scripts/
 /.lithe/
 out
 node_modules/
@@ -45,3 +44,7 @@ next-env.d.ts
 node_modules.pactor-backup/
 /.openidea/
 .thinkrail/
+# 研发脚本（scripts/dev）的运行时目录与日志
+/.run/
+/logs/
+/out/
