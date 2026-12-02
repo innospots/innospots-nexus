@@ -134,6 +134,10 @@ public final class McpProtocolService {
     private ObjectNode toolsList(JsonNode request, McpCallContext context) {
         McpToolModuleSelector selector = moduleSelector(request.path("params"));
         List<McpToolBinding> tools = catalog.visibleTo(context.accessContext(), selector);
+        if (LOG.isDebugEnabled()) {
+            LOG.debug("tools/list: selector={}, catalogSize={}, visible={}, context={}",
+                    selector, catalog.all().size(), tools.size(), context.accessContext());
+        }
         ObjectNode result = objectMapper.createObjectNode();
         ArrayNode array = result.putArray("tools");
         for (McpToolBinding binding : tools) {

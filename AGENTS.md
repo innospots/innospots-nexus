@@ -134,6 +134,8 @@ grill-me  →  java:project（需新建/改模块时）  →  java:design  →  
 - Spring 与 Quarkus bindings 归属各自 framework aggregator（`innospots-nexus-spring` /
   `innospots-nexus-quarkus`）下的 core、service、app、console、portal、platform 子模块；
   `portal` 与 `platform` 均依赖 console，且不得相互依赖。
+  MCP Server 的 Spring 装配为 `innospots-nexus-spring-ai-mcp`（依赖 `spring-console`
+  与 `innospots-nexus-ai-mcp`），由宿主以 `@EnableNexusMcp` 显式启用。
 - 中立库直接继承 innospots-nexus-parent；service POM
   是 aggregator，不是它们的 build parent。
 

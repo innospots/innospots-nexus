@@ -40,5 +40,6 @@
         <module>innospots-nexus-spring-console</module>
         <module>innospots-nexus-spring-portal</module>
         <module>innospots-nexus-spring-platform</module>
+        <module>innospots-nexus-spring-ai-mcp</module>
     </modules>
 </project>

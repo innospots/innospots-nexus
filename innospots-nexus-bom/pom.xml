@@ -143,6 +143,11 @@
             </dependency>
             <dependency>
                 <groupId>com.innospots</groupId>
+                <artifactId>innospots-nexus-spring-ai-mcp</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.innospots</groupId>
                 <artifactId>innospots-nexus-quarkus-core</artifactId>
                 <version>${revision}</version>
             </dependency>
