@@ -289,7 +289,14 @@ pages:
 
 
     }
-
+  - {
+      id: ai-chat,
+      path: /ai/chat,
+      title: AI 助手,
+      version: 1,
+      lazy: true,
+      layout: admin,
+    }
 layouts:
   admin:
     dsl: "1.0"

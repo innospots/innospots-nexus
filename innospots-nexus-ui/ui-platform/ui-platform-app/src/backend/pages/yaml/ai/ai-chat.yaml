@@ -1,0 +1,154 @@
+dsl: "1.0"
+page:
+  access-mode: grant
+  id: ai-chat
+  pageKey: ai-chat
+  title: AI 助手
+  name: aiChat
+  domain: sample
+  module: ai
+
+# AI 助手：完整对话操作页。
+#
+# 结构（对齐 @pactor-app/chat 的会话组件族，全部为内置 DSL 类型）：
+#   左栏 ConversationList  历史会话：搜索、分组、选择 / 重命名 / 删除
+#   右栏 Welcome           空会话欢迎态 + 起始任务建议
+#        MessageList       连续消息流（分组、日期分隔、操作行）
+#        Composer          输入框（发送 / 流式停止 / 附件 / 模型选择槽）
+#
+# 状态与动作：
+#   - 消息与会话列表由自定义动作维护（DSL 表达式不支持数组字面量追加），
+#     见 src/frontend/actions.ts 的 ai.chat.* 系列。
+#   - 消息结构对齐 MessageListItem：{ id, role, createdAt, parts[] }。
+#   - AI 接口不可用时追加 system 的 error 段，保证有可见反馈。
+
+state:
+  # 会话列表（本地即时维护，刷新后以后端为准）
+  conversations: []
+  activeSessionId: chat-main
+  # 当前会话消息（MessageListItem[]）
+  messages: []
+  streaming: false
+
+body:
+  type: Page
+  props: { className: ai-chat-page }
+  children:
+    - type: Breadcrumb
+      props:
+        items:
+          - label: AI 助手
+
+    # ---------------------------------------------------------------- 双栏主体
+    - type: Flex
+      props: { className: ai-chat-workspace }
+      children:
+        # 左栏：历史会话
+        - type: Card
+          props: { className: ai-chat-sidebar }
+          children:
+            - type: Button
+              props:
+                text: 新建对话
+                variant: primary
+                icon: plus
+                block: true
+              events:
+                onClick:
+                  - action: ai.chat.newSession
+
+            - type: ConversationList
+              props:
+                items: ${state.conversations}
+                activeId: ${state.activeSessionId}
+                searchable: true
+                groupByDate: true
+              events:
+                onSelect:
+                  - action: ai.chat.selectSession
+                    params:
+                      sessionId: '${event}'
+                onDelete:
+                  - action: ai.chat.removeSession
+                    params:
+                      sessionId: '${event}'
+                onRename:
+                  - action: ai.chat.renameSession
+                    params:
+                      sessionId: '${event.id}'
+                      title: '${event.title}'
+
+        # 右栏：对话区
+        - type: Flex
+          props: { direction: vertical, className: ai-chat-main }
+          children:
+            # 空会话：欢迎态
+            - type: Welcome
+              when: ${state.messages.length == 0 && !state.streaming}
+              props:
+                title: 有什么可以帮你？
+                description: 可以咨询平台功能、查询数据，或让我帮你整理分析思路。
+                icon: message-circle
+                prompts:
+                  - title: 平台有哪些角色
+                    description: 查看当前租户的角色与权限范围
+                    icon: users
+                    value: 当前平台有哪些角色，各自的权限范围是什么？
+                  - title: 如何新建字典
+                    description: 数据字典的创建与维护步骤
+                    icon: file-text
+                    value: 如何在数据字典里新建一个字典类型？
+                  - title: 总结审计日志
+                    description: 汇总最近的操作记录与异常
+                    icon: list
+                    value: 帮我总结最近的审计操作，重点关注失败请求。
+              events:
+                onSelect:
+                  - action: ai.chat.send
+                    params:
+                      input: '${event}'
+
+            # 有消息：消息流
+            - type: MessageList
+              when: ${state.messages.length > 0}
+              props:
+                messages: ${state.messages}
+                autoScroll: true
+                groupWindowMs: 300000
+                showDateDividers: true
+                className: ai-chat-message-list
+              events:
+                onAction:
+                  - action: message
+                    params:
+                      messageType: info
+                      text: '已触发操作：${event.action}'
+
+            # 流式提示
+            - type: Flex
+              when: ${state.streaming}
+              props: { gap: small, align: center, className: ai-chat-streaming }
+              children:
+                - type: Spinner
+                  props: { size: small }
+                - type: Text
+                  props: { text: AI 正在思考… }
+
+            # 输入区
+            - type: Composer
+              props:
+                placeholder: 输入消息，Enter 发送，Shift+Enter 换行
+                streaming: ${state.streaming}
+                className: ai-chat-composer
+                models:
+                  - { label: 默认模型, value: default }
+                model: default
+                showModes: false
+              events:
+                onSend:
+                  - action: ai.chat.send
+                    params:
+                      input: '${event}'
+                onStop:
+                  - action: setState
+                    params: { streaming: false }

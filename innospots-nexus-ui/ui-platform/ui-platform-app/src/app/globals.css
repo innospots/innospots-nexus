@@ -1293,3 +1293,137 @@ body .shell-root {
   width: 100%;
   justify-content: center;
 }
+
+/* ---------------------------------------------------------------- AI 对话页 */
+
+/*
+ * 页面根撑满 Shell 内容区。
+ * Page 组件会把 DSL children 再包一层 div（当前是 .space-y-5），因此撑满必须
+ * 同时作用到这一层；另外 .shell-content 是 block，height:100% 不生效，
+ * 这里让内容区也变成 flex 列，才能把高度传递下去。
+ */
+.shell-content:has(> .ai-chat-page) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ai-chat-page,
+.ai-chat-page > div {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ai-chat-page {
+  flex: 1 1 auto;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.ai-chat-page > div {
+  flex: 1 1 auto;
+}
+
+/* 双栏：左侧会话列表固定宽度，右侧对话区自适应并撑满剩余高度。 */
+.ai-chat-workspace {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  min-height: 0;
+}
+
+.ai-chat-sidebar {
+  flex: 0 0 260px;
+  max-width: 260px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 会话列表在侧栏内滚动，不撑高整栏。 */
+.ai-chat-sidebar .pactor-conversation-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ConversationList 未加类名时，兜底让它吸收剩余高度（它是按钮之后的兄弟）。 */
+.ai-chat-sidebar > div > *:not(button) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Card 会把 children 包进一层 div；侧栏需要纵向 flex + 间距，必须作用到这一层。 */
+.ai-chat-sidebar > div {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ai-chat-sidebar button {
+  width: 100%;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.ai-chat-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* 占满左栏给出的高度，输入区才能贴底 */
+  min-height: 0;
+}
+
+/*
+ * 右侧对话区：内容（Welcome / MessageList）占据剩余空间，Composer 贴底。
+ * Welcome 是空态，保持内容高度并整体居中；MessageList 才需要吸收空间滚动。
+ */
+.ai-chat-main > * {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+/* 消息列表吸收剩余高度并可滚动。 */
+.ai-chat-main > .ai-chat-message-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+/* 输入区贴在容器底部。 */
+.ai-chat-main > .ai-chat-composer {
+  flex: 0 0 auto;
+  margin-top: auto;
+}
+
+/* 消息流占满中间剩余高度，输入区固定在底部。 */
+.ai-chat-message-list {
+  flex: 1 1 auto;
+  min-height: 320px;
+  overflow-y: auto;
+  padding: 8px 4px;
+}
+
+.ai-chat-streaming {
+  padding: 4px 8px;
+  color: var(--muted-foreground, #6b7280);
+}
+
+/* 窄屏下会话列表折到上方，避免文字被压成一条。 */
+@media (max-width: 960px) {
+  .ai-chat-workspace {
+    flex-direction: column;
+  }
+
+  .ai-chat-sidebar {
+    flex: 0 0 auto;
+    max-width: none;
+  }
+}

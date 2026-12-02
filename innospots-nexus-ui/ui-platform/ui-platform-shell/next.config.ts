@@ -21,6 +21,13 @@ const nextConfig: NextConfig = withShell({
     NEXT_PUBLIC_API_BASE_URL:
       process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8082",
   },
+  /**
+   * Next 16 的 dev server 默认拦截跨源 dev 资源请求（/_next/hmr、字体等）。
+   * 本地用 http://127.0.0.1:9020 访问时会被判定为跨源，HMR 客户端与字体被拦，
+   * hydration 无法完成，页面一直停在 loading 占位符。
+   * 显式允许回环地址，使 localhost 与 127.0.0.1 两种访问方式都可用。
+   */
+  allowedDevOrigins: ["localhost", "127.0.0.1", "[::1]"],
   /** 根路径让位给 console 模块的工作台 */
   async redirects() {
     return [

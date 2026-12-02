@@ -28,6 +28,7 @@ menus:
       - { id: themes, type: page, pageId: "shell:themes", path: /settings/themes, title: 主题设置, icon: palette }
       - { id: console-audit-logs, type: page, pageId: "console:audit-log-list", path: /console/system/audit-logs, title: 审计日志 }
       - { id: console-plugins, type: page, pageId: "console:plugin-list", path: /console/system/plugins, title: 插件管理 }
+      - { id: nav-ai-chat, type: page, pageId: "console:ai-chat", path: /console/ai/chat, title: AI 助手, icon: sparkles }
 
   - id: console-ops
     type: group
