@@ -20,6 +20,8 @@
 | SessionStore（JSONL） | 已实现 |
 | RunManager（Agent / 事件 / 取消） | 已实现 |
 | ModelRegistry / HTTP / MCP / 文件工具 | 已实现 |
+| pi compaction（长会话压缩） | 已实现 |
+| Memory（Agent 级、阶段化摘要、文件存储） | 已实现 |
 | Shell BFF 参考实现（`src/backend/ai` + `/api/ai`） | 已实现（示例） |
 | Shell `matchedUrls` + page-access 授权 | 已实现（示例 + 后端端点） |
 | SDK 单测 / 类型检查 / 构建 | 已实现 |
@@ -128,7 +130,10 @@ export async function createNexusAi(options: NexusAiOptions): Promise<NexusAi>;
 | `run({ sessionId, owner, input, onEvent? })` | 执行一次对话 |
 | `getRun(runId)` | run 状态 |
 | `cancelRun(runId)` | 取消 run |
-| `close()` | 关闭 MCP 连接 |
+| `getMemory(agent, owner)` | 读取某 Agent 对该用户的记忆 |
+| `clearMemory(agent, owner)` | 清空记忆（不影响会话） |
+| `flushMemory()` | 等待后台记忆整理结束 |
+| `close()` | 关闭 MCP 连接与后台任务 |
 
 约束：
 
@@ -137,16 +142,56 @@ export async function createNexusAi(options: NexusAiOptions): Promise<NexusAi>;
 - 同一会话同一时刻最多一个 run；并发限制沿用 `Runtime` 配置。
 - 错误使用稳定字符串码：`agent_not_found`、`session_not_found`、`limit_exceeded` 等。
 
+## 7.1 长会话压缩与记忆
+
+两类「压缩」职责不同，不可互换：
+
+| 能力 | 归属 | 产物 | 用途 |
+|------|------|------|------|
+| compaction | pi `pi-coding-agent` | `CompactionEntry`（写回会话 JSONL） | 把旧消息折叠成摘要，控制上下文窗口 |
+| memory | Nexus 运行时 | `<tenantDir>/memory/<agent>/<owner>.md` | 跨会话保留用户相关的长期结论 |
+
+### compaction
+
+- 每次 run 开始前按 `shouldCompact(contextTokens, contextWindow, settings)` 判定；
+  `Runtime.compaction` 提供 `enabled` / `reserveTokens` / `keepRecentTokens`。
+- 触发后依次调用 pi 的 `findCutPoint` → `generateSummaryWithUsage`，
+  再用 `appendCompaction(..., fromHook=true)` 写回；原始 entry 不删除。
+- 事件：`compaction_started`、`compaction_completed`。
+
+### memory
+
+- **记忆跟随 Agent**：不同 Agent 各自一份记忆，键为 `(agent, owner)`，
+  跨 Agent 不共享；也不会注入到其他用户。
+- **只存结论**：记忆由阶段化摘要生成（偏好、已确认事实、未决事项），
+  不保存消息原文、工具输出或会话记录。
+- **三个触发点**：
+  1. 新建会话时，增量整理该 `(agent, owner)` 下水位之后的历史会话（后台执行，
+     首个 run 最多等待 `sessionStartWaitMs`，默认 3 秒）；
+  2. run 结束后，上下文占用达到 `contextThresholdRatio`（默认 50%）；
+  3. run 结束后，距上次整理累计的 user 消息数达到 `maxTurnsPerConsolidation`。
+- **防重复写入**：上下文持续高于 50% 时，只有再走满一个完整间隔
+  （`maxTurnsPerConsolidation`）才允许再次整理；回落到 `contextReentryRatio`
+  以下才清除超阈值锁存。因此不存在「每轮都超阈值就每轮都写记忆」。
+- **注入方式**：每轮请求前由 `transformContext` 作为请求级 system 片段前置，
+  **不写入会话 JSONL**，所以整理结果对同一会话立即生效。
+- 整理失败不抛给调用方：记忆保持上一版本，journal 记 `result=failed`。
+
+详见 [ai-runtime-memory.md](ai-runtime-memory.md)。
+
 ## 8. 配置与存储
 
 - 配置：`<configDir>/runtime.yaml` + `conf.d/**/*.yaml`，只读加载。
 - 配置来源优先 `ConfigSource` HTTP，其次本地 YAML。
-- 会话：`<dataDir>/sessions/*.jsonl`（pi `SessionManager` v3）。
-- 审计：`<dataDir>/audit/file-ops-YYYYMMDD.jsonl`。
-- 软删除：`<dataDir>/trash`。
+- 租户根：`<root>/<tenantId>/`（缺省 `default`），配置与密钥在 `<root>/`。
+- 会话：`<tenantDir>/sessions/*.jsonl`（pi `SessionManager` v3）。
+- 记忆：`<tenantDir>/memory/<agent>/<owner>.md` + `.journal.jsonl`。
+- 审计：`<tenantDir>/audit/file-ops-YYYYMMDD.jsonl`。
+- 软删除：`<tenantDir>/trash`。
 - 不引入 SQLite、JDBC 或 ORM。
 
-详见 [ai-runtime-config.md](ai-runtime-config.md)、[ai-runtime-storage.md](ai-runtime-storage.md)。
+详见 [ai-runtime-config.md](ai-runtime-config.md)、[ai-runtime-storage.md](ai-runtime-storage.md)、
+[ai-runtime-memory.md](ai-runtime-memory.md)。
 
 ## 9. Shell BFF 引用示例
 

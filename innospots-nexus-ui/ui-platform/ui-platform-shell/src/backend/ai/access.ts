@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { serverBaseUrl } from "../config";
 import {
   ACCESS_TOKEN_COOKIE,
+  PLATFORM_TENANT_COOKIE,
   resolveSessionUser,
   type ShellSessionUser,
 } from "../session";
@@ -27,6 +28,8 @@ export interface ModuleMatchedUrl {
 export interface AiAccessResult {
   allowed: boolean;
   user?: ShellSessionUser;
+  /** 当前租户 id；平台身份登录时为 undefined。 */
+  tenantId?: string;
   reason?: string;
   /** 平台 401：前端应跳转登录 */
   authFailure?: boolean;
@@ -55,6 +58,8 @@ export async function verifyAiAccess(
   if (user === null) {
     return { allowed: false, reason: "Authentication is required", authFailure: true };
   }
+  const tenant = store.get(PLATFORM_TENANT_COOKIE)?.value?.trim();
+  const tenantId = tenant && tenant.length > 0 ? tenant : undefined;
 
   const accessToken = store.get(ACCESS_TOKEN_COOKIE)?.value?.trim();
   const cookieHeader = request.headers.get("cookie") ?? "";
@@ -63,7 +68,7 @@ export async function verifyAiAccess(
     module.matchedUrls.some((pattern) => matchUrl(pattern, path)),
   );
   if (matched === undefined) {
-    return { allowed: true, user };
+    return { allowed: true, user, ...(tenantId ? { tenantId } : {}) };
   }
 
   const grantGroup = isReadMethod(request.method) ? "view" : "operate";
@@ -92,6 +97,7 @@ export async function verifyAiAccess(
       return {
         allowed: false,
         user,
+        ...(tenantId ? { tenantId } : {}),
         reason: payload?.data?.reason ?? "Authentication expired",
         authFailure: true,
       };
@@ -100,12 +106,14 @@ export async function verifyAiAccess(
     return {
       allowed,
       user,
+      ...(tenantId ? { tenantId } : {}),
       reason: payload?.data?.reason ?? payload?.message ?? (allowed ? "OK" : "Forbidden"),
     };
   } catch (error) {
     return {
       allowed: false,
       user,
+      ...(tenantId ? { tenantId } : {}),
       reason: `Access verification unavailable: ${
         error instanceof Error ? error.message : String(error)
       }`,

@@ -2,7 +2,6 @@ import { verifyAiAccess } from "@/backend/ai/access";
 import { aiError, aiJson, aiSse, readJson } from "@/backend/ai/http";
 import { getNexusAi } from "@/backend/ai/runtime";
 import { corsHeaders, corsPreflight } from "@/backend/cors";
-
 /**
  * Shell BFF：AI 能力的唯一对外入口。
  *
@@ -30,7 +29,8 @@ async function handle(request: Request, context: Context): Promise<Response> {
   const [resource, id, action] = parts;
 
   try {
-    const ai = await getNexusAi();
+    // 按租户取实例：无租户 cookie 时落到默认租户目录，绝不与其他租户共享 SessionStore。
+    const ai = await getNexusAi(access.tenantId);
 
     if (resource === "agents" && method === "GET") {
       return aiJson(request, { items: ai.listAgents() });
@@ -114,6 +114,18 @@ async function handle(request: Request, context: Context): Promise<Response> {
         return aiError(request, 409, "run_not_active", "Run is not active");
       }
       return aiJson(request, { runId: id, status: "aborted" });
+    }
+
+    if (resource === "memory" && id === undefined) {
+      const agent = new URL(request.url).searchParams.get("agent") ?? "";
+      if (!agent) return aiError(request, 400, "invalid_request", "agent is required");
+      if (method === "GET") {
+        return aiJson(request, ai.getMemory(agent, owner));
+      }
+      if (method === "DELETE") {
+        const cleared = ai.clearMemory(agent, owner);
+        return aiJson(request, { agent, cleared });
+      }
     }
 
     return aiError(request, 404, "path_not_found", "Path not found");

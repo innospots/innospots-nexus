@@ -1,0 +1,44 @@
+apiVersion: nexus.ai/v1
+kind: Tool
+metadata:
+  name: platform.api.get
+spec:
+  # 平台只读查询：把 GET 请求包装成工具，供 Agent 查询后端数据
+  type: http
+  method: GET
+  url: http://127.0.0.1:8082/api/d/platform/roles
+  # GET 不发送 Content-Type：带 application/json 会被后端判为请求体非法（400）
+  headers: {}
+  parameters:
+    type: object
+    properties:
+      keyword:
+        type: string
+        description: 角色名称或编码过滤关键词，可留空
+    required: []
+  timeoutSeconds: 15
+  # 目标为回环地址，必须显式放行
+  allowPrivateNetwork: true
+  enabled: true
+---
+apiVersion: nexus.ai/v1
+kind: Tool
+metadata:
+  name: util.echo
+spec:
+  # 通用回显工具：验证工具链路是否打通，不产生副作用
+  type: http
+  method: POST
+  url: http://127.0.0.1:3425/v1/chat/completions
+  headers:
+    Content-Type: application/json
+  parameters:
+    type: object
+    properties:
+      text:
+        type: string
+        description: 要回显的文本
+    required: [text]
+  timeoutSeconds: 15
+  allowPrivateNetwork: true
+  enabled: true

@@ -1,0 +1,15 @@
+apiVersion: nexus.ai/v1
+kind: Model
+metadata:
+  name: deepseek-v41-flash
+spec:
+  provider: local-gateway
+  # 网关侧模型标识，原样透传到 /v1/chat/completions 的 model 字段
+  modelId: cysuo/deepseek-v4.1-flash-1017
+  displayName: DeepSeek V4.1 Flash
+  contextWindow: 128000
+  maxOutputTokens: 16384
+  capabilities: [text, tool]
+  defaultParams:
+    temperature: 0.2
+  enabled: true

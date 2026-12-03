@@ -68,6 +68,8 @@ GET    /api/ai/sessions/:id/messages
 POST   /api/ai/sessions/:id/messages
 GET    /api/ai/runs/:id
 POST   /api/ai/runs/:id/cancel
+GET    /api/ai/memory?agent=:name
+DELETE /api/ai/memory?agent=:name
 ```
 
 鉴权流程：
@@ -323,3 +325,5 @@ mvn -pl innospots-nexus-ai/innospots-nexus-ai-mcp -am test
 - MCP 客户端仅支持 HTTP/SSE 传输。
 - 不引入 SQLite 或关系型数据库。
 - 运行期不联网安装依赖；Node ≥ 22.19。
+- 记忆跟随 Agent，键为 `(agent, owner)`；只存阶段化摘要结论，不存消息原文。
+- 长会话用 pi compaction 压缩，与记忆是两套独立机制。

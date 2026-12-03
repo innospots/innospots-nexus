@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { Agent, type AgentEvent } from "@earendil-works/pi-agent-core";
-import type { AgentProfile, ConfigSnapshot } from "../config/loader.js";
+import {
+  calculateContextTokens,
+  estimateTokens,
+  findCutPoint,
+  generateSummaryWithUsage,
+  getLastAssistantUsage,
+  shouldCompact,
+} from "@earendil-works/pi-coding-agent";
+import { DEFAULT_COMPACTION_SETTINGS, type AgentProfile, type CompactionSettings, type ConfigSnapshot } from "../config/loader.js";
+import type { MemoryManager } from "../memory/manager.js";
 import type { ModelRegistry } from "../model/registry.js";
 import type { SessionStore, SessionSnapshot } from "../session/store.js";
 import type { Secrets } from "../security/secrets.js";
@@ -40,6 +49,7 @@ export class RunManager {
   private readonly secrets: Secrets;
   private readonly dataDir: string;
   private readonly mcpTools: Map<string, AgentTool<any>[]>;
+  private readonly memory?: MemoryManager;
 
   constructor(input: {
     snapshot: ConfigSnapshot;
@@ -48,6 +58,7 @@ export class RunManager {
     secrets: Secrets;
     dataDir: string;
     mcpTools?: Map<string, AgentTool<any>[]>;
+    memory?: MemoryManager;
   }) {
     this.snapshot = input.snapshot;
     this.sessions = input.sessions;
@@ -55,6 +66,7 @@ export class RunManager {
     this.secrets = input.secrets;
     this.dataDir = input.dataDir;
     this.mcpTools = input.mcpTools ?? new Map();
+    this.memory = input.memory;
   }
 
   get(runId: string): RunState | undefined {
@@ -94,8 +106,15 @@ export class RunManager {
     let agent: Agent;
     try {
       const resolved = this.models.resolve(profile.model);
+      // 首个 run 有界等待「新建会话时的历史整理」，让首条回复就能用上历史总结；
+      // 超时即放行，不阻塞对话。
+      if (profile.memory.enabled && this.memory) {
+        await this.memory.awaitSessionStart(profile.name, owner);
+      }
+      await this.compactIfNeeded(opened.manager, resolved, state, onEvent);
       const context = opened.manager.buildSessionContext();
       const messages = context.messages as any[];
+      const memoryText = profile.memory.enabled ? this.memory?.inject(profile, owner) ?? "" : "";
       const tools = buildTools({
         snapshot: this.snapshot,
         profile,
@@ -123,6 +142,7 @@ export class RunManager {
           apiKey: resolved.apiKey,
         } as any),
         convertToLlm: (msgs) => msgs as any,
+        transformContext: async (msgs) => injectMemory(msgs, memoryText),
         toolExecution: profile.toolExecution,
         sessionId,
         beforeToolCall: async ({ toolCall }) => {
@@ -162,6 +182,7 @@ export class RunManager {
         event: "run_completed",
         data: { runId, sessionId, status: state.status, usage: state.usage },
       });
+      await this.afterRun(profile, owner, opened.manager, agent, resolved);
       return { runId, sessionId, status: state.status, usage: state.usage };
     } catch (error) {
       state.status = aborted ? "aborted" : "failed";
@@ -213,6 +234,114 @@ export class RunManager {
     }
   }
 
+  /**
+   * 上下文接近窗口上限时用 pi compaction 压缩会话。
+   *
+   * <p>判定与摘要都复用 pi 的公开函数：`shouldCompact` 决定是否触发，
+   * `findCutPoint` 决定保留边界，`generateSummaryWithUsage` 产出摘要；
+   * 结果以 `CompactionEntry` 追加到会话 JSONL，原始 entry 不删除。</p>
+   */
+  private async compactIfNeeded(
+    manager: any,
+    resolved: ReturnType<ModelRegistry["resolve"]>,
+    state: RunState,
+    onEvent: (event: RuntimeEvent) => Promise<void> | void,
+  ): Promise<void> {
+    const settings = this.compactionSettings();
+    if (!settings.enabled) {
+      return;
+    }
+    const window = resolved.model.contextWindow ?? 0;
+    if (window <= 0) {
+      return;
+    }
+    const branch = manager.getBranch() as any[];
+    if (branch.length === 0 || branch[branch.length - 1]?.type === "compaction") {
+      return;
+    }
+    const contextTokens = contextTokensOf(branch);
+    if (!shouldCompact(contextTokens, window, settings)) {
+      return;
+    }
+    const messages = branch.filter((entry: any) => entry.type === "message");
+    const lastUsage = getLastAssistantUsage(branch as any);
+    const startIndex = 0;
+    const cut = findCutPoint(messages as any, startIndex, messages.length, settings.keepRecentTokens);
+    if (cut.firstKeptEntryIndex <= 0) {
+      return;
+    }
+    const firstKeptEntry = messages[cut.firstKeptEntryIndex];
+    if (!firstKeptEntry?.id) {
+      return;
+    }
+    const historyEnd = cut.isSplitTurn ? cut.turnStartIndex : cut.firstKeptEntryIndex;
+    const toSummarize = messages
+      .slice(startIndex, historyEnd)
+      .map((entry: any) => entry.message)
+      .filter(Boolean);
+    if (toSummarize.length === 0) {
+      return;
+    }
+    await onEvent({
+      event: "compaction_started",
+      data: { runId: state.runId, sessionId: state.sessionId, tokensBefore: contextTokens },
+    });
+    const summary = await generateSummaryWithUsage(
+      toSummarize as any,
+      resolved.model,
+      settings.reserveTokens,
+      resolved.apiKey,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (model, ctx, options) => this.models.getModels().streamSimple(model, ctx, {
+        ...(options ?? {}),
+        apiKey: resolved.apiKey,
+      } as any),
+    );
+    manager.appendCompaction(
+      summary.text,
+      firstKeptEntry.id,
+      contextTokens,
+      { usage: summary.usage },
+      true,
+      summary.usage,
+    );
+    await onEvent({
+      event: "compaction_completed",
+      data: {
+        runId: state.runId,
+        sessionId: state.sessionId,
+        tokensBefore: contextTokens,
+        lastUsageTokens: lastUsage ? calculateContextTokens(lastUsage) : undefined,
+      },
+    });
+  }
+
+  /** run 结束后的记忆整理触发。 */
+  private async afterRun(
+    profile: AgentProfile,
+    owner: string,
+    manager: any,
+    agent: Agent,
+    resolved: ReturnType<ModelRegistry["resolve"]>,
+  ): Promise<void> {
+    if (!this.memory || !profile.memory.enabled) {
+      return;
+    }
+    const window = resolved.model.contextWindow ?? 0;
+    const branch = manager.getBranch() as any[];
+    const contextTokens = contextTokensOf(branch);
+    await this.memory.onRunFinished(profile, owner, { manager, contextTokens, contextWindow: window });
+  }
+
+  /** 当前生效的压缩设置。 */
+  private compactionSettings(): CompactionSettings {
+    return this.snapshot.runtime.compaction ?? DEFAULT_COMPACTION_SETTINGS;
+  }
+
   private resolveProfile(snapshot: SessionSnapshot): AgentProfile {
     const profile = this.snapshot.agents.get(snapshot.agent);
     if (!profile || !profile.enabled) throw new Error("agent_not_found");
@@ -251,4 +380,58 @@ function usageOf(agent: Agent): unknown {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 估算分支上下文的 token 数。
+ *
+ * <p>优先使用最近一次 assistant 的 usage，其后追加的消息用 pi 的
+ * `estimateTokens` 累加，避免纯启发式估算在大段工具结果上失真。</p>
+ *
+ * @param branch 当前分支 entry 列表
+ * @returns 上下文 token 估算值
+ */
+function contextTokensOf(branch: any[]): number {
+  const usage = getLastAssistantUsage(branch as any);
+  const base = usage ? calculateContextTokens(usage) : 0;
+  let index = -1;
+  if (usage) {
+    for (let i = branch.length - 1; i >= 0; i -= 1) {
+      const entry = branch[i];
+      if (entry?.type === "message" && entry.message?.role === "assistant" && entry.message?.usage) {
+        index = i;
+        break;
+      }
+    }
+  }
+  let trailing = 0;
+  for (let i = index + 1; i < branch.length; i += 1) {
+    const message = branch[i]?.message;
+    if (message) {
+      trailing += estimateTokens(message);
+    }
+  }
+  return base + trailing;
+}
+
+/**
+ * 在每次 provider 请求前把记忆片段注入上下文。
+ *
+ * <p>注入是请求级的，不写入会话 JSONL，因此记忆更新后立即生效。
+ * 该回调契约要求绝不抛错，任何异常都退化为原始消息。</p>
+ */
+function injectMemory(messages: any[], memoryText: string): any[] {
+  if (!memoryText) {
+    return messages;
+  }
+  try {
+    const block = { role: "system", content: memoryText, timestamp: Date.now() };
+    const first = messages[0];
+    if (first?.role === "system") {
+      return [first, block, ...messages.slice(1)];
+    }
+    return [block, ...messages];
+  } catch {
+    return messages;
+  }
 }

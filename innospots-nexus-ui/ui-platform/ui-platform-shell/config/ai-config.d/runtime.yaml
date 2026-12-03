@@ -1,0 +1,44 @@
+apiVersion: nexus.ai/v1
+kind: Runtime
+metadata:
+  name: default
+spec:
+  logLevel: info
+  maxConcurrentRuns: 2
+  runTimeoutSeconds: 300
+  maxMessageBytes: 1048576
+  maxFileReadBytes: 262144
+  maxFileWriteBytes: 1048576
+  maxFileListEntries: 1000
+  maxFileOpsPerRun: 100
+  trashRetentionDays: 7
+  allowSymlinks: false
+  # 本地网关与内部服务走回环地址；如需外部 HTTP 工具，在此追加域名
+  toolHttpAllowlist: []
+  fileDenyPatterns:
+    - ".git/**"
+    - ".env*"
+    - ".ssh/**"
+    - "id_rsa*"
+    - "*.pem"
+    - "*.key"
+    - "*.p12"
+    - ".aws/**"
+    - ".kube/**"
+  # 长会话压缩：接近窗口上限时把旧消息折叠为摘要 entry（原始消息保留）
+  compaction:
+    enabled: true
+    reserveTokens: 16384
+    keepRecentTokens: 20480
+  # 记忆缺省值：AgentProfile 未显式配置时继承
+  memory:
+    enabled: true
+    consolidateOnSessionStart: true
+    sessionStartWaitMs: 3000
+    contextThresholdRatio: 0.5
+    contextReentryRatio: 0.35
+    maxTurnsPerConsolidation: 20
+    minTurnsBetweenConsolidations: 5
+    maxSessionsPerConsolidation: 5
+    maxMemoryBytes: 16384
+    maxInjectBytes: 8192

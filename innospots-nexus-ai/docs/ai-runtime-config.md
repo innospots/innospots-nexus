@@ -128,10 +128,42 @@ spec:
     - "*.p12"
     - ".aws/**"
     - ".kube/**"
+  compaction:
+    enabled: true
+    reserveTokens: 16384
+    keepRecentTokens: 20480
+  memory:
+    enabled: true
+    consolidateOnSessionStart: true
+    sessionStartWaitMs: 3000
+    contextThresholdRatio: 0.5
+    contextReentryRatio: 0.35
+    maxTurnsPerConsolidation: 20
+    minTurnsBetweenConsolidations: 5
+    maxSessionsPerConsolidation: 5
+    maxMessagesPerConsolidation: 200
+    maxMemoryBytes: 16384
+    maxInjectBytes: 8192
 ```
+
+`compaction` 与 `memory` 是嵌套映射，按字段覆盖内置默认值，不做整块替换：
+
+| 字段 | 默认 | 说明 |
+|------|------|------|
+| `compaction.enabled` | true | 关闭后长会话可能因超出窗口失败 |
+| `compaction.reserveTokens` | 16384 | 为输出预留的 token |
+| `compaction.keepRecentTokens` | 20480 | 压缩后保留的最近对话 token |
+| `memory.*` | 见 [ai-runtime-memory.md](ai-runtime-memory.md) | 记忆缺省值，可被 AgentProfile 覆盖 |
 
 SDK 运行参数（`dataDir`、`configDir`、`configUrl`）由宿主通过
 `createNexusAi(options)` 提供，不在 `Runtime` YAML 中重复定义。
+
+- `dataDir`：运行态数据根目录，**不来自配置**。宿主约定见
+  [ai-runtime-storage.md](ai-runtime-storage.md#22-宿主落地约定)；
+  Shell BFF 默认 `<cwd>/.nexus-ai`，可用 `NEXUS_AI_DATA_DIR` 覆盖。
+- `configDir`：YAML 配置目录；Shell BFF 默认 `<cwd>/config/ai-config.d`，
+  可用 `NEXUS_AI_CONFIG_DIR` 覆盖。
+- 两者必须分离：配置可进版本控制，`dataDir` 绝不入库。
 
 ## 6. Provider
 
@@ -154,8 +186,8 @@ spec:
 |------|------|------|
 | `type` | 是 | `openai` / `anthropic` / `google` / `deepseek` / `openrouter` / `openai-compatible` |
 | `baseUrl` | 否 | 自定义网关或区域端点 |
-| `apiKey.fromEnv` | 二选一 | 从 `<dataDir>/secrets.env` 或 `NEXUS_AI_` 变量读取 |
-| `apiKey.secretRef` | 二选一 | 按名称从 `<dataDir>/secrets.env` 或 `NEXUS_AI_` 变量读取 |
+| `apiKey.fromEnv` | 二选一 | 从租户/全局 `secrets.env` 或 `NEXUS_AI_` 变量读取 |
+| `apiKey.secretRef` | 二选一 | 按名称从租户/全局 `secrets.env` 或 `NEXUS_AI_` 变量读取 |
 | `headers` | 否 | 附加请求头，不含密钥 |
 | `enabled` | 否 | 默认 true |
 
@@ -221,6 +253,13 @@ spec:
   fileRoot: workspace
   fileAccess: read
   allowDelete: false
+  memory:
+    enabled: true
+    consolidateOnSessionStart: true
+    sessionStartWaitMs: 3000
+    contextThresholdRatio: 0.5
+    maxTurnsPerConsolidation: 20
+    maxMemoryBytes: 16384
   enabled: true
 ```
 
@@ -250,6 +289,7 @@ spec:
 | `fileRoot` | 否 | 引用 FileRoot |
 | `fileAccess` | 否 | `none/read/read_write` |
 | `allowDelete` | 否 | 是否注册 `file_delete` |
+| `memory` | 否 | 记忆策略；不填继承 `Runtime.memory` |
 | `enabled` | 否 | 默认 true |
 
 ### 8.1 PromptTemplate
@@ -297,6 +337,7 @@ spec:
 | MCP | 是（作用域 + 白名单） | Server 定义在全局 `McpServer`；`mcpServers` 限定可发现范围，`tools` 再做最终允许 |
 | 文件工具 | 是（权限） | 由 `fileRoot` / `fileAccess` / `allowDelete` 控制，不写进 `tools` |
 | 运行限制 | 是 | `thinkingLevel`、`toolExecution`、`maxTurns`、`maxToolCalls` |
+| 记忆 | 是（策略） | `memory` 内联；不同 Agent 各自一份，不共享 |
 | skills | 是（引用） | 引用 `Skill` 配置；不是 pi skill runtime |
 | 模型参数 | 否 | 放 `Model.defaultParams` |
 
@@ -609,7 +650,7 @@ spec:
 校验：
 
 - 绝对路径，存在且是目录。
-- 不能位于 `<dataDir>` 内，也不能包含 `<dataDir>`。
+- 不能位于 `<root>` 或其租户目录内，也不能包含 `<root>`。
 - 拒绝 `/`、用户 home、系统目录（建议）。
 - 符号链接在加载时解析为 canonical path；越界拒绝。
 
@@ -631,9 +672,13 @@ spec:
 
 读取顺序：
 
-1. `<dataDir>/secrets.env`（dotenv，0600）；
-2. 进程环境中 `NEXUS_AI_` 前缀变量；
-3. 找不到则在模型解析时失败（`missing secret <name>`）。
+1. `<root>/<tenantId>/secrets.env`（租户级覆盖，dotenv，0600）；
+2. `<root>/secrets.env`（全局共享，dotenv，0600）；
+3. 进程环境中 `NEXUS_AI_` 前缀变量；
+4. 找不到则在模型解析时失败（`missing secret <name>`）。
+
+先命中者优先：租户文件里已定义的键不会被全局文件或环境变量覆盖，
+因此租户可以只覆盖个别密钥，其余沿用全局。
 
 不会读取宿主 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 等。
 
@@ -642,7 +687,7 @@ spec:
 
 ### 13.2 `secretRef`
 
-- 与 `fromEnv` 使用同一受控来源：`<dataDir>/secrets.env` 或 `NEXUS_AI_` 变量。
+- 与 `fromEnv` 使用同一受控来源：租户或全局 `secrets.env`，或 `NEXUS_AI_` 变量。
 - `secretRef: internal-gateway` 等价于读取名为 `internal-gateway` 的键。
 - 不读取单独加密文件，也不使用主密钥。
 - 由部署工具/密钥管理系统写入，不通过运行时 API。

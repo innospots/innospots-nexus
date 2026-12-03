@@ -16,7 +16,8 @@
 2. ai-runtime-modules.md       Node SDK 模块与功能边界
 3. ai-runtime-config.md        配置来源、YAML、合并、密钥、重载
 4. ai-runtime-storage.md       会话 JSONL、审计、状态
-5. mcp-server-design.md        MCP Server：@McpTool、进程内分发、两层授权
+5. ai-runtime-memory.md        Agent 记忆、阶段化摘要、注入、compaction 边界
+6. mcp-server-design.md        MCP Server：@McpTool、进程内分发、两层授权
 ```
 
 ## 文档清单
@@ -27,6 +28,7 @@
 | [ai-runtime-modules.md](ai-runtime-modules.md) | SDK 目录、模块职责、函数边界、数据流 | Node 开发 |
 | [ai-runtime-config.md](ai-runtime-config.md) | ConfigSource、YAML 多文件、优先级、Schema、密钥 | Node 开发 / 运维 |
 | [ai-runtime-storage.md](ai-runtime-storage.md) | SessionManager JSONL、会话元数据、审计 | Node 开发 |
+| [ai-runtime-memory.md](ai-runtime-memory.md) | Agent 记忆、触发闸门、摘要、注入、compaction 边界 | Node 开发 / 架构 |
 | [mcp-server-design.md](mcp-server-design.md) | `@McpTool` → MCP tools、进程内分发、两层授权 | Java 开发 / 架构 |
 
 ## 固定术语
@@ -38,6 +40,8 @@
 | Shell BFF | `ui-platform-shell/src/backend`，AI 接口的唯一对外入口 |
 | AgentProfile | Nexus 配置资源，映射为 pi-agent-core 的 Agent 构造参数 |
 | Session | pi `SessionManager` 的 v3 JSONL 会话 |
+| compaction | pi 的上下文压缩，把旧消息折叠为会话内摘要 entry |
+| memory | Nexus 的跨会话长期结论，按 `(agent, owner)` 存为 Markdown |
 | matchedUrls | 插件声明中 MODULE 的 URL 匹配数组，用于 BFF 判定 URL 归属 |
 | ConfigSource | SDK 只读配置来源接口；优先于本地 YAML |
 
@@ -48,4 +52,5 @@
 - SDK 不解析 token、不做 HTTP 鉴权。
 - 配置只读加载，不做配置维护 API。
 - 不引入 SQLite 或关系型数据库。
+- 记忆跟随 Agent，键为 `(agent, owner)`；只存阶段化摘要结论，不存消息原文。
 - MCP Server 与 AI SDK 相互独立。

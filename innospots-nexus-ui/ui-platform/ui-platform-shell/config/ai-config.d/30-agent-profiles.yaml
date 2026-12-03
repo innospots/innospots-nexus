@@ -1,0 +1,76 @@
+apiVersion: nexus.ai/v1
+kind: AgentProfile
+metadata:
+  name: default
+spec:
+  # 通用助手：只做对话，不挂工具，避免误操作
+  displayName: Nexus 运营助手
+  description: 平台功能咨询与操作指引，纯对话（无工具权限）
+  model: deepseek-v41-flash
+  promptTemplate: default-assistant
+  promptVariables:
+    role: 企业级运营助手
+  thinkingLevel: low
+  toolExecution: parallel
+  maxTurns: 8
+  maxToolCalls: 0
+  skills:
+    - nexus-platform-ops
+  tools: []
+  mcpServers: []
+  fileAccess: none
+  allowDelete: false
+  enabled: true
+---
+apiVersion: nexus.ai/v1
+kind: AgentProfile
+metadata:
+  name: analyst
+spec:
+  # 数据分析助手：挂分析 skill + HTTP 查询工具，能读平台数据
+  displayName: 数据分析助手
+  description: 查询平台数据并按分析规范输出结论，具备只读 HTTP 工具
+  model: deepseek-v41-flash
+  promptTemplate: default-assistant
+  promptVariables:
+    role: 数据分析助手
+  thinkingLevel: medium
+  toolExecution: sequential
+  maxTurns: 12
+  maxToolCalls: 20
+  skills:
+    - nexus-platform-ops
+    - data-analysis
+  tools:
+    - platform.api.get
+  mcpServers: []
+  fileAccess: none
+  allowDelete: false
+  enabled: true
+---
+apiVersion: nexus.ai/v1
+kind: AgentProfile
+metadata:
+  name: mcp-agent
+spec:
+  # MCP 助手：通过 MCP Server 调用平台工具（工具名在运行时由 server 发现）
+  displayName: MCP 平台助手
+  description: 经 MCP Server 暴露的平台工具，可查询角色等平台数据
+  model: deepseek-v41-flash
+  promptTemplate: default-assistant
+  promptVariables:
+    role: 平台运维助手
+  thinkingLevel: medium
+  toolExecution: parallel
+  maxTurns: 12
+  maxToolCalls: 30
+  skills:
+    - nexus-platform-ops
+  tools:
+    # mcp__<server>__<tool>：server 必须已在 mcpServers 中声明
+    - mcp__nexus-mcp__sample_announcement_list
+  mcpServers:
+    - nexus-mcp
+  fileAccess: none
+  allowDelete: false
+  enabled: true

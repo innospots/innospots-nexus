@@ -25,10 +25,24 @@ page:
 state:
   # 会话列表（本地即时维护，刷新后以后端为准）
   conversations: []
-  activeSessionId: chat-main
+  # 空串表示尚无后端会话；首次发送时会自动创建
+  activeSessionId: ''
   # 当前会话消息（MessageListItem[]）
   messages: []
   streaming: false
+  # 当前选中的 Agent；下拉切换后写入，发送时随会话创建一起提交
+  agent: default
+  # 流式过程中正在执行的工具名（空串表示未在调用工具）
+  activeTool: ''
+  agentOptions:
+    - { value: default, label: 运营助手, description: 纯对话，不挂工具 }
+    - { value: analyst, label: 数据分析助手, description: 可查询平台数据（HTTP 工具） }
+    - { value: mcp-agent, label: MCP 平台助手, description: 经 MCP 调用平台工具 }
+
+lifecycle:
+  # 进入页面即拉取后端会话列表；否则左侧永远是「无匹配会话」
+  onInit:
+    - action: ai.chat.loadSessions
 
 body:
   type: Page
@@ -124,7 +138,7 @@ body:
                       messageType: info
                       text: '已触发操作：${event.action}'
 
-            # 流式提示
+            # 流式提示：区分「正在调用工具」与「正在生成」
             - type: Flex
               when: ${state.streaming}
               props: { gap: small, align: center, className: ai-chat-streaming }
@@ -132,7 +146,8 @@ body:
                 - type: Spinner
                   props: { size: small }
                 - type: Text
-                  props: { text: AI 正在思考… }
+                  props:
+                    text: "${state.activeTool != '' ? state.activeTool : '正在生成…'}"
 
             # 输入区
             - type: Composer
@@ -140,15 +155,20 @@ body:
                 placeholder: 输入消息，Enter 发送，Shift+Enter 换行
                 streaming: ${state.streaming}
                 className: ai-chat-composer
-                models:
-                  - { label: 默认模型, value: default }
-                model: default
+                # 复用 Composer 的模型下拉承载 Agent 选择：选中值写入 state.agent，
+                # 发送时用于创建会话（每个 Agent 的 tools / mcp / skills 不同）。
+                models: ${state.agentOptions}
+                model: ${state.agent}
                 showModes: false
               events:
-                onSend:
+                onSubmit:
                   - action: ai.chat.send
                     params:
                       input: '${event}'
                 onStop:
                   - action: setState
                     params: { streaming: false }
+                onModelChange:
+                  - action: ai.chat.switchAgent
+                    params:
+                      agent: '${event}'

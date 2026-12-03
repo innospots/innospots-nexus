@@ -9,4 +9,13 @@ import { join } from "node:path";
 const dataDir = process.env.NEXUS_AI_DATA_DIR ?? join(process.cwd(), ".nexus-ai");
 
 export const aiDataDir = dataDir;
-export const aiConfigDir = process.env.NEXUS_AI_CONFIG_DIR ?? join(dataDir, "config");
+
+/**
+ * AI 配置目录。
+ *
+ * 优先 `NEXUS_AI_CONFIG_DIR`；否则用仓库内的 `config/ai-config.d`
+ * —— 配置跟随工程维护、可 review，与运行态数据目录 `.nexus-ai` 分离。
+ * SDK 的 FileConfigSource 会递归扫描该目录下所有 *.yaml，目录名不参与语义。
+ */
+export const aiConfigDir =
+  process.env.NEXUS_AI_CONFIG_DIR ?? join(process.cwd(), "config", "ai-config.d");

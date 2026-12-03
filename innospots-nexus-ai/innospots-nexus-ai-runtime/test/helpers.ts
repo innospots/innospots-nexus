@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
-import { DEFAULT_RUNTIME, type AgentProfile, type ConfigSnapshot } from "../src/config/loader.js";
+import { DEFAULT_MEMORY_SETTINGS, DEFAULT_RUNTIME, type AgentProfile, type ConfigSnapshot } from "../src/config/loader.js";
 import { EnvSecrets } from "../src/security/secrets.js";
 
 export function tempDir(): { dir: string; cleanup: () => void } {
@@ -32,6 +32,7 @@ export function agentProfile(overrides: Partial<AgentProfile> = {}): AgentProfil
     mcpServers: [],
     fileAccess: "none",
     allowDelete: false,
+    memory: { ...DEFAULT_MEMORY_SETTINGS },
     enabled: true,
     source: "test",
     prompt,

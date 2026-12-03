@@ -1,0 +1,12 @@
+apiVersion: nexus.ai/v1
+kind: Provider
+metadata:
+  name: local-gateway
+spec:
+  # 本地 OpenAI 兼容网关（http://127.0.0.1:3425/v1）
+  type: openai-compatible
+  baseUrl: http://127.0.0.1:3425/v1
+  apiKey:
+    # 从 <dataDir>/secrets.env 读取，不读取宿主环境变量
+    fromEnv: LOCAL_LLM_API_KEY
+  enabled: true

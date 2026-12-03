@@ -1427,3 +1427,397 @@ body .shell-root {
     max-width: none;
   }
 }
+
+/*
+ * 消息内三种段落的视觉区分：
+ * - thinking   折叠块，弱化（灰底、斜体）
+ * - tool-call  工具卡片，左侧强调线 + 等宽字体
+ * - 普通文本   气泡本身已有样式
+ */
+.ai-chat-message-list [data-slot="thinking"] {
+  border-left: 2px solid var(--border, #d7dde3);
+  padding-left: 10px;
+  margin: 6px 0;
+  color: var(--muted-foreground, #6b7280);
+  font-size: 13px;
+}
+
+.ai-chat-message-list [data-slot="thinking-trigger"] {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.ai-chat-message-list [data-slot="thinking"] [data-slot="markdown"],
+.ai-chat-message-list [data-slot="thinking"] > div {
+  white-space: pre-wrap;
+  font-style: italic;
+  opacity: 0.85;
+}
+
+.ai-chat-message-list [data-slot="tool-call"] {
+  border-left: 2px solid var(--primary, #4b5563);
+  background: var(--muted, #f3f4f6);
+  padding: 8px 10px;
+  border-radius: 6px;
+  margin: 6px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+/*
+ * 助手正文 Markdown 排版微调。
+ *
+ * `@pactor-app/markdown/styles.css` 给的是通用紧凑排版（标题 1.2~1.3em、
+ * margin 0.75em），嵌进聊天气泡后层级不明显、段落挤在一起。这里只在
+ * 会话正文作用域内放大层级与留白，不覆盖颜色 / 令牌，主题切换仍然生效。
+ */
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown {
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+/*
+ * 助手正文使用 ghost 气泡变体：组件通过 `*:data-[slot=bubble-content]:p-0`
+ * 去掉了内边距与背景，正文会直接贴住容器左边缘。这里只在带 Markdown 的
+ * 助手气泡上补回呼吸感（用户气泡是纯文本，不需要）。
+ */
+.ai-chat-message-list
+  [data-slot="bubble"]:has(.pactor-markdown)
+  > [data-slot="bubble-content"] {
+  padding: 2px 2px 4px;
+}
+
+/* 行内代码：放大到与正文协调，并加一点水平内边距 */
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown :not(pre) > code {
+  padding: 0.15em 0.4em;
+  font-size: 0.92em;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* 段落与块级元素留白：读起来有呼吸感，但不至于松散 */
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown p {
+  margin: 0.7em 0;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown > :first-child {
+  margin-top: 0;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+/* 标题层级：拉开字号差、加粗，并与上一段留出明显间距 */
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown h1,
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown h2,
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown h3,
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown h4 {
+  margin: 1.5em 0 0.6em;
+  color: var(--foreground, #242b33);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown h1 {
+  font-size: 1.6em;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown h2 {
+  font-size: 1.35em;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown h3 {
+  font-size: 1.15em;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown h4 {
+  font-size: 1.05em;
+}
+
+/* 列表：保证缩进与项目符号可见（Tailwind preflight 会清掉 list-style） */
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown ul,
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown ol {
+  margin: 0.7em 0;
+  padding-left: 1.5em;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown ul {
+  list-style: disc;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown ol {
+  list-style: decimal;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown li {
+  margin: 0.3em 0;
+  padding-left: 0.15em;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown li > p {
+  margin: 0.25em 0;
+}
+
+/* 表格：外层允许横向滚动，避免宽表被气泡裁掉 */
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown table {
+  display: table;
+  width: 100%;
+  max-width: 100%;
+  margin: 0.9em 0;
+  border: 1px solid var(--border, #d7dde3);
+  border-radius: 6px;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  font-size: 0.925em;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown th,
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown td {
+  padding: 7px 12px;
+  vertical-align: top;
+  border-right: 1px solid var(--border, #d7dde3);
+  border-bottom: 1px solid var(--border, #d7dde3);
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown th:last-child,
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown td:last-child {
+  border-right: 0;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown tr:last-child td {
+  border-bottom: 0;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown th {
+  text-align: left;
+  font-weight: 600;
+  background: var(--muted, #edf0f3);
+}
+
+/* 斑马纹保持极淡，避免与表头抢视觉 */
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--muted, #edf0f3) 45%, transparent);
+}
+
+/* 代码块：与气泡宽度对齐，允许内部横向滚动 */
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown pre {
+  margin: 0.85em 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+/* 引用与分割线：留白对齐段落节奏 */
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown blockquote {
+  margin: 0.8em 0;
+  padding: 0.5em 0.9em;
+}
+
+.ai-chat-message-list [data-slot="bubble-content"] .pactor-markdown hr {
+  margin: 1.4em 0;
+}
+
+/*
+ * 会话列表的横向溢出修复。
+ *
+ * 列表项标题与「Agent: xxx」副标题都是单行文本，默认 min-width:auto 会让它们
+ * 撑宽 flex 容器，导致 list 出现横向滚动条（实测 scrollWidth 268 > clientWidth 226）。
+ * 这里把链路各层的 min-width 归零，并让文本省略号截断。
+ */
+.ai-chat-sidebar [data-slot="conversation-list"],
+.ai-chat-sidebar [data-slot="conversation-group"],
+.ai-chat-sidebar [data-slot="conversation-list-item"] {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-item"],
+.ai-chat-sidebar [data-slot="conversation-list-item"] > * {
+  min-width: 0;
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-item-button"],
+.ai-chat-sidebar [data-slot="conversation-list-item-button"] > * {
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* 标题与描述单行省略，避免长文本把侧栏撑出横向滚动 */
+.ai-chat-sidebar [data-slot="conversation-list-item-button"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 新建按钮与搜索框左右对齐：两者同属侧栏内层，统一撑满容器宽度 */
+.ai-chat-sidebar > div > button {
+  width: 100%;
+  justify-content: center;
+}
+
+/* 搜索框同样撑满，避免比列表窄一截造成视觉参差 */
+.ai-chat-sidebar [data-slot="conversation-list-search"],
+.ai-chat-sidebar [data-slot="conversation-list-search"] input {
+  width: 100%;
+  min-width: 0;
+}
+
+/*
+ * 会话列表项内部对齐：标题区吃满剩余宽度，时间绝对定位靠右。
+ *
+ * 之前内容区被 overflow:hidden 压成 115px（容器 226px），时间紧跟其后，
+ * 右侧留下 64px 空白。这里明确 flex 比例：文本 flex:1，时间不占流。
+ */
+.ai-chat-sidebar [data-slot="conversation-list-item-button"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-item-button"] > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-item-button"] > :first-child > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-item-button"] > :not(:first-child) {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/*
+ * 会话列表项的右侧留白（组件默认 64px，用于常驻让位给操作按钮）。
+ *
+ * 这里恒定预留 70px 给悬浮操作区，时间戳改为绝对定位在留白内，
+ * 这样悬浮时只是「时间淡出 + 操作区浮现」，标题宽度不会回flow跳动。
+ */
+.ai-chat-sidebar [data-slot="conversation-list-item-button"] {
+  position: relative;
+  padding-right: 70px;
+}
+
+/* 时间戳浮在预留留白里，不参与 flex 宽度计算 */
+.ai-chat-sidebar
+  [data-slot="conversation-list-item-button"]
+  > span.shrink-0:not([data-slot]) {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease;
+}
+
+/* 悬浮时时间淡出，让位给操作区 */
+.ai-chat-sidebar
+  [data-slot="conversation-list-item"]:hover
+  [data-slot="conversation-list-item-button"]
+  > span.shrink-0:not([data-slot]) {
+  opacity: 0;
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-item"] {
+  position: relative;
+}
+
+/*
+ * 悬浮操作区（重命名 / 删除）。
+ *
+ * 组件原始 class 已包含 absolute / right-1 / bg-accent / rounded-md 与
+ * hover 显隐，这里只补两件事，不覆盖背景色与内边距：
+ *   1. 垂直居中，使图标中心与条目中心对齐；
+ *   2. 收进条目内部，避免按钮溢出到列表右侧。
+ */
+.ai-chat-sidebar [data-slot="conversation-list-actions"] {
+  right: 8px;
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+}
+
+/*
+ * 操作按钮尺寸收紧：组件默认 p-1 + 图标 16px 时单个约 46px，
+ * 两个按钮加间距会顶出容器。这里压到 24px，与行高协调且能并排放下。
+ */
+.ai-chat-sidebar [data-slot="conversation-list-actions"] button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 4px;
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-actions"] button svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 删除按钮悬浮用危险色，和重命名区分开 */
+.ai-chat-sidebar [data-slot="conversation-list-delete"]:hover {
+  color: var(--destructive, #dc2626);
+  background: color-mix(in srgb, var(--destructive, #dc2626) 12%, transparent);
+}
+
+.ai-chat-sidebar
+  [data-slot="conversation-list-actions"]
+  button:hover:not([data-slot="conversation-list-delete"]) {
+  color: var(--foreground, #171717);
+  background: color-mix(in srgb, var(--foreground, #171717) 8%, transparent);
+}
+
+/*
+ * 重命名态。
+ *
+ * 组件默认输入框为 h-7 + 外 margin，切换时会比正常条目矮 12px，导致列表跳动；
+ * 焦点环用 3px ring 也过重。这里把条目高度固定为 48px、输入框居中放宽，
+ * 并用透明底 + 单层细描边融入条目，避免出现突兀的白色输入块。
+ */
+.ai-chat-sidebar
+  [data-slot="conversation-list-item"]:has([data-slot="conversation-list-rename"]) {
+  min-height: 48px;
+  padding: 0 8px;
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-item"] {
+  transition: background-color 120ms ease;
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-rename"] {
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--ring, #718698) 35%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground, #242b33);
+  font-size: 13px;
+  line-height: 32px;
+  outline: none;
+  box-shadow: none;
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-rename"]::placeholder {
+  color: var(--muted-foreground, #66727e);
+}
+
+.ai-chat-sidebar [data-slot="conversation-list-rename"]:focus,
+.ai-chat-sidebar [data-slot="conversation-list-rename"]:focus-visible {
+  border-color: color-mix(in srgb, var(--ring, #718698) 70%, transparent);
+  box-shadow: none;
+}

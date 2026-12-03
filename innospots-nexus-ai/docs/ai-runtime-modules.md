@@ -23,7 +23,11 @@ innospots-nexus-ai-runtime/
 ├── src/
 │   ├── index.ts                  # createNexusAi / NexusAi
 │   ├── agent/
-│   │   └── run-manager.ts        # Agent 循环、事件、取消
+│   │   └── run-manager.ts        # Agent 循环、事件、取消、compaction
+│   ├── memory/
+│   │   ├── store.ts              # 记忆文件与 journal
+│   │   ├── consolidator.ts       # 摘要提示词与触发判据
+│   │   └── manager.ts            # 触发编排、注入、并发抑制
 │   ├── session/
 │   │   └── store.ts              # SessionManager JSONL 适配
 │   ├── model/
@@ -44,7 +48,8 @@ innospots-nexus-ai-runtime/
 | 模块 | 职责 | 不负责 |
 |------|------|--------|
 | `index` | 组装 SDK、暴露 `NexusAi` 方法、生命周期 | HTTP、鉴权、路由 |
-| `agent` | Agent 构造、run、工具调用、事件、取消 | 会话文件格式、模型凭证 |
+| `agent` | Agent 构造、run、工具调用、事件、取消、compaction | 会话文件格式、模型凭证 |
+| `memory` | 记忆触发、摘要、落盘、注入、并发抑制 | 会话历史正文、上下文压缩 |
 | `session` | 创建/打开/列出/删除会话，读写 JSONL | Agent 推理 |
 | `model` | Provider/Model 注册、凭证解析 | 对外模型管理 API |
 | `tool` | HTTP 工具、MCP 客户端、文件工具 | 权限模型 |
@@ -57,15 +62,19 @@ innospots-nexus-ai-runtime/
 Shell BFF
   → createNexusAi({ dataDir, configDir })
       → loadConfig()
-      → SessionStore / ModelRegistry / RunManager
+      → SessionStore / ModelRegistry / MemoryManager
       → connectMcp()
   → listAgents()
   → createSession({ agent, owner })
+      → memory.onSessionStart()（后台，不阻塞）
   → run({ sessionId, owner, input, onEvent })
+      → compactIfNeeded()（pi compaction）
       → buildSessionContext()
       → Agent.prompt()
+      → transformContext 注入 memory
       → message/tool events
       → SessionManager.appendMessage()
+      → afterRun() → memory.onRunFinished()
   → close()
 ```
 
@@ -84,6 +93,8 @@ Shell BFF
 | `tool_finished` | `toolCallId`、`isError` |
 | `run_completed` | `runId`、`sessionId`、`status`、`usage` |
 | `error` | `runId`、`sessionId`、`code`、`message` |
+| `compaction_started` | `runId`、`sessionId`、`tokensBefore` |
+| `compaction_completed` | `runId`、`sessionId`、`tokensBefore`、`lastUsageTokens` |
 
 ## 6. 取消与并发
 

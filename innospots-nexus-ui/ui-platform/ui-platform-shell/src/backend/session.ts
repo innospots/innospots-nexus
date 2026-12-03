@@ -11,6 +11,14 @@ export const SESSION_COOKIE = "pactor_demo_session";
 export const ACCESS_TOKEN_COOKIE = "nexus_platform_access_token";
 export const PLATFORM_LOGIN_COOKIE = "nexus_platform_login";
 
+/**
+ * 当前租户 id。
+ *
+ * <p>平台身份登录（IDENTITY 令牌）没有租户，该 cookie 不存在；
+ * 租户域登录/选择租户后由 BFF 写入。AI 数据目录据此按租户分片。</p>
+ */
+export const PLATFORM_TENANT_COOKIE = "nexus_platform_tenant";
+
 export interface ShellSessionUser {
   id: string;
   username: string;
@@ -72,4 +80,15 @@ export function findUserBySession(
   cookieValue: string | undefined,
 ): ShellSessionUser | null {
   return cookieValue === DEMO_USER.username ? DEMO_USER : null;
+}
+
+/**
+ * 读取当前请求的租户 id。
+ *
+ * @param store cookie 读取器
+ * @returns 租户 id；未登录租户域时返回 undefined
+ */
+export function resolveTenantId(store: CookieReader): string | undefined {
+  const tenant = store.get(PLATFORM_TENANT_COOKIE)?.value?.trim();
+  return tenant && tenant.length > 0 ? tenant : undefined;
 }

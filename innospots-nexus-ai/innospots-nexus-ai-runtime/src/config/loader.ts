@@ -20,6 +20,8 @@ export interface RuntimeSettings {
   allowSymlinks: boolean;
   toolHttpAllowlist: string[];
   fileDenyPatterns: string[];
+  compaction: CompactionSettings;
+  memory: MemorySettings;
 }
 
 export interface ProviderDef {
@@ -60,6 +62,49 @@ export interface SkillDef {
   source: string;
 }
 
+/**
+ * Agent 记忆策略。
+ *
+ * 记忆跟随 AgentProfile：不同 Agent 各自持有一份记忆，按 `(agent, owner)` 隔离。
+ * 记忆内容只能由阶段化摘要产生，绝不保存消息原文。
+ */
+export interface MemorySettings {
+  /** 是否启用该 Agent 的记忆。关闭时不读取、不写入、不注入。 */
+  enabled: boolean;
+  /** 新建会话时是否增量整理历史会话。 */
+  consolidateOnSessionStart: boolean;
+  /** 新会话首个 run 等待历史整理完成的上限毫秒数；0 表示不等待。 */
+  sessionStartWaitMs: number;
+  /** 上下文占用达到该比例时触发一次整理；0 表示关闭按比例触发。 */
+  contextThresholdRatio: number;
+  /** 上下文占用达到该比例时才允许再次触发，用于抑制持续超阈值的重复整理。 */
+  contextReentryRatio: number;
+  /** 距离上次整理累计的 user 消息数达到该值时触发整理；0 表示关闭。 */
+  maxTurnsPerConsolidation: number;
+  /** 两次整理之间最少间隔的 user 消息数，避免同一超阈值区间反复整理。 */
+  minTurnsBetweenConsolidations: number;
+  /** 单次整理最多纳入的历史会话数。 */
+  maxSessionsPerConsolidation: number;
+  /** 单次整理最多取用的消息条数。 */
+  maxMessagesPerConsolidation: number;
+  /** 记忆文件允许的最大字节数；超出时按优先级裁剪。 */
+  maxMemoryBytes: number;
+  /** 注入上下文时允许的最大字节数。 */
+  maxInjectBytes: number;
+  /** 摘要使用的模型名称；为空时沿用 Agent 自身的 Model。 */
+  model?: string;
+}
+
+/** 上下文压缩策略（pi compaction）。 */
+export interface CompactionSettings {
+  /** 是否启用自动压缩。关闭后长会话可能因超出上下文窗口失败。 */
+  enabled: boolean;
+  /** 为输出预留的 token 数。 */
+  reserveTokens: number;
+  /** 压缩后保留的最近对话 token 数。 */
+  keepRecentTokens: number;
+}
+
 export interface AgentProfile {
   name: string;
   displayName?: string;
@@ -78,6 +123,7 @@ export interface AgentProfile {
   fileRoot?: string;
   fileAccess: "none" | "read" | "read_write";
   allowDelete: boolean;
+  memory: MemorySettings;
   enabled: boolean;
   source: string;
   prompt: string;
@@ -128,6 +174,26 @@ export interface ConfigSnapshot {
   sources: string[];
 }
 
+export const DEFAULT_MEMORY_SETTINGS: MemorySettings = {
+  enabled: true,
+  consolidateOnSessionStart: true,
+  sessionStartWaitMs: 3000,
+  contextThresholdRatio: 0.5,
+  contextReentryRatio: 0.35,
+  maxTurnsPerConsolidation: 20,
+  minTurnsBetweenConsolidations: 5,
+  maxSessionsPerConsolidation: 5,
+  maxMessagesPerConsolidation: 200,
+  maxMemoryBytes: 16 * 1024,
+  maxInjectBytes: 8 * 1024,
+};
+
+export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
+  enabled: true,
+  reserveTokens: 16 * 1024,
+  keepRecentTokens: 20 * 1024,
+};
+
 export const DEFAULT_RUNTIME: RuntimeSettings = {
   logLevel: "info",
   maxConcurrentRuns: 2,
@@ -145,6 +211,8 @@ export const DEFAULT_RUNTIME: RuntimeSettings = {
   fileDenyPatterns: [
     ".git/**", ".env*", ".ssh/**", "id_rsa*", "*.pem", "*.key", "*.p12", ".aws/**", ".kube/**",
   ],
+  compaction: { ...DEFAULT_COMPACTION_SETTINGS },
+  memory: { ...DEFAULT_MEMORY_SETTINGS },
 };
 
 export interface LoadedDocument {
@@ -309,8 +377,9 @@ function buildSnapshot(documents: LoadedDocument[], sources: string[], options: 
     switch (kind) {
       case "Runtime":
         Object.assign(runtime, spec);
-        break;
-      case "Provider":
+        runtime.compaction = parseCompactionSettings(spec.compaction, entry.source);
+        runtime.memory = parseMemorySettings(spec.memory, entry.source);
+        break;      case "Provider":
         providers.set(name, {
           name, type: spec.type, baseUrl: spec.baseUrl, apiKey: parseApiKey(spec.apiKey, entry.source),
           headers: spec.headers ?? {}, enabled, source: entry.source,
@@ -368,7 +437,7 @@ function buildSnapshot(documents: LoadedDocument[], sources: string[], options: 
     if (entry.doc.kind !== "AgentProfile") continue;
     const { metadata, spec = {} } = entry.doc;
     const name = metadata.name;
-    const agent = buildAgent(entry, metadata, spec, providers, models, promptTemplates, skills, tools, mcpServers, fileRoots);
+    const agent = buildAgent(entry, metadata, spec, providers, models, promptTemplates, skills, tools, mcpServers, fileRoots, runtime.memory);
     agents.set(name, agent);
   }
 
@@ -396,6 +465,7 @@ function buildAgent(
   tools: Map<string, ToolDef>,
   mcpServers: Map<string, McpServerDef>,
   fileRoots: Map<string, FileRootDef>,
+  runtimeMemory: MemorySettings,
 ): AgentProfile {
   const name = metadata.name;
   const enabled = spec.enabled !== false;
@@ -452,6 +522,7 @@ function buildAgent(
     fileRoot: spec.fileRoot,
     fileAccess: spec.fileAccess ?? "none",
     allowDelete: spec.allowDelete === true,
+    memory: parseMemorySettings(spec.memory, entry.source, runtimeMemory),
     enabled,
     source: entry.source,
     prompt,
@@ -467,8 +538,79 @@ function buildAgent(
   return profile;
 }
 
-function resolveRelative(source: string, path: string, configDir: string): string {
-  if (!path) throw new Error(`${source}: missing path`);
+/**
+ * 解析记忆策略。
+ *
+ * @param spec YAML 中的 `spec.memory`，可缺省
+ * @param source 配置来源，用于错误定位
+ * @param base 缺省基线；AgentProfile 继承 Runtime 级设置
+ * @returns 合并后的记忆策略
+ */
+function parseMemorySettings(spec: any, source: string, base: MemorySettings = DEFAULT_MEMORY_SETTINGS): MemorySettings {
+  if (spec == null) {
+    return { ...base };
+  }
+  if (typeof spec !== "object" || Array.isArray(spec)) {
+    throw new Error(`${source}: memory must be a mapping`);
+  }
+  return {
+    enabled: spec.enabled !== false,
+    consolidateOnSessionStart: spec.consolidateOnSessionStart !== false,
+    sessionStartWaitMs: count(spec.sessionStartWaitMs, base.sessionStartWaitMs, "sessionStartWaitMs", source),
+    contextThresholdRatio: ratio(spec.contextThresholdRatio, base.contextThresholdRatio, "contextThresholdRatio", source),
+    contextReentryRatio: ratio(spec.contextReentryRatio, base.contextReentryRatio, "contextReentryRatio", source),
+    maxTurnsPerConsolidation: count(spec.maxTurnsPerConsolidation, base.maxTurnsPerConsolidation, "maxTurnsPerConsolidation", source),
+    minTurnsBetweenConsolidations: count(spec.minTurnsBetweenConsolidations, base.minTurnsBetweenConsolidations, "minTurnsBetweenConsolidations", source),
+    maxSessionsPerConsolidation: count(spec.maxSessionsPerConsolidation, base.maxSessionsPerConsolidation, "maxSessionsPerConsolidation", source),
+    maxMessagesPerConsolidation: count(spec.maxMessagesPerConsolidation, base.maxMessagesPerConsolidation, "maxMessagesPerConsolidation", source),
+    maxMemoryBytes: count(spec.maxMemoryBytes, base.maxMemoryBytes, "maxMemoryBytes", source),
+    maxInjectBytes: count(spec.maxInjectBytes, base.maxInjectBytes, "maxInjectBytes", source),
+    ...(spec.model ? { model: String(spec.model) } : {}),
+  };
+}
+
+/**
+ * 解析上下文压缩策略。
+ *
+ * @param spec YAML 中的 `spec.compaction`，可缺省
+ * @param source 配置来源，用于错误定位
+ * @returns 合并后的压缩策略
+ */
+function parseCompactionSettings(spec: any, source: string): CompactionSettings {
+  if (spec == null) {
+    return { ...DEFAULT_COMPACTION_SETTINGS };
+  }
+  if (typeof spec !== "object" || Array.isArray(spec)) {
+    throw new Error(`${source}: compaction must be a mapping`);
+  }
+  return {
+    enabled: spec.enabled !== false,
+    reserveTokens: count(spec.reserveTokens, DEFAULT_COMPACTION_SETTINGS.reserveTokens, "reserveTokens", source),
+    keepRecentTokens: count(spec.keepRecentTokens, DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, "keepRecentTokens", source),
+  };
+}
+
+function count(value: unknown, fallback: number, field: string, source: string): number {
+  if (value == null) {
+    return fallback;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`${source}: memory.${field} must be a non-negative number`);
+  }
+  return Math.floor(value);
+}
+
+function ratio(value: unknown, fallback: number, field: string, source: string): number {
+  if (value == null) {
+    return fallback;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error(`${source}: memory.${field} must be a number between 0 and 1`);
+  }
+  return value;
+}
+
+function resolveRelative(source: string, path: string, configDir: string): string {  if (!path) throw new Error(`${source}: missing path`);
   if (path.startsWith("/")) return path;
   return resolve(configDir, path);
 }

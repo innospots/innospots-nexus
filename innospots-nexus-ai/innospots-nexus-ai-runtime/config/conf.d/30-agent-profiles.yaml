@@ -23,4 +23,11 @@ spec:
   fileRoot: workspace
   fileAccess: read
   allowDelete: false
+  # 记忆跟随 Agent：不同 Agent 各自一份，按 (agent, owner) 隔离
+  memory:
+    enabled: true
+    consolidateOnSessionStart: true
+    contextThresholdRatio: 0.5
+    maxTurnsPerConsolidation: 20
+    maxMemoryBytes: 16384
   enabled: true

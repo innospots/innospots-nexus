@@ -24,3 +24,21 @@ spec:
     - "*.p12"
     - ".aws/**"
     - ".kube/**"
+  # 长会话压缩（pi compaction）：接近窗口上限时把旧消息折叠成摘要 entry
+  compaction:
+    enabled: true
+    reserveTokens: 16384
+    keepRecentTokens: 20480
+  # 记忆缺省值；AgentProfile 可覆盖
+  memory:
+    enabled: true
+    consolidateOnSessionStart: true
+    sessionStartWaitMs: 3000
+    contextThresholdRatio: 0.5
+    contextReentryRatio: 0.35
+    maxTurnsPerConsolidation: 20
+    minTurnsBetweenConsolidations: 5
+    maxSessionsPerConsolidation: 5
+    maxMessagesPerConsolidation: 200
+    maxMemoryBytes: 16384
+    maxInjectBytes: 8192

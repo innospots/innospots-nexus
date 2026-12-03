@@ -44,6 +44,12 @@ interface OpenSession {
   path?: string;
 }
 
+/** 跨实例共享同一租户目录所需的会话目录参数。 */
+export interface SessionStoreOptions {
+  sessionDir: string;
+  virtualCwd: string;
+}
+
 export class SessionStore {
   private readonly sessionDir: string;
   private readonly virtualCwd: string;
@@ -88,10 +94,20 @@ export class SessionStore {
     return snapshot;
   }
 
-  async find(id: string, owner?: string): Promise<OpenSession | undefined> {
+  /**
+   * 按 id 打开会话。
+   *
+   * @param id 会话 id
+   * @param owner 已认证用户标识；必填，缺失即抛错，避免漏传导致跳过隔离校验
+   * @returns 会话句柄；不存在或 owner 不匹配时为 undefined
+   */
+  async find(id: string, owner: string): Promise<OpenSession | undefined> {
+    if (!owner || !owner.trim()) {
+      throw new Error("owner_required");
+    }
     const cached = this.open.get(id);
     if (cached) {
-      if (owner && cached.snapshot.owner !== owner) return undefined;
+      if (cached.snapshot.owner !== owner) return undefined;
       return cached;
     }
     const info = (await SessionManager.list(this.virtualCwd, this.sessionDir)).find((item) => item.id === id);
@@ -99,13 +115,22 @@ export class SessionStore {
     const manager = SessionManager.open(info.path, this.sessionDir, this.virtualCwd);
     const snapshot = readSnapshot(manager);
     if (!snapshot) return undefined;
-    if (owner && snapshot.owner !== owner) return undefined;
+    if (snapshot.owner !== owner) return undefined;
     const opened = { manager, snapshot, path: info.path };
     this.open.set(id, opened);
     return opened;
   }
 
+  /**
+   * 列出某用户的会话。
+   *
+   * @param owner 已认证用户标识；必填
+   * @returns 该用户的会话摘要
+   */
   async list(owner: string): Promise<SessionSummary[]> {
+    if (!owner || !owner.trim()) {
+      throw new Error("owner_required");
+    }
     const infos = await SessionManager.list(this.virtualCwd, this.sessionDir);
     const out: SessionSummary[] = [];
     for (const info of infos) {

@@ -1,0 +1,24 @@
+apiVersion: nexus.ai/v1
+kind: Skill
+metadata:
+  name: nexus-platform-ops
+spec:
+  # 相对 <configDir>；与 30-agent-profiles.yaml 的 skills 引用名一致
+  path: ./skills/nexus-platform-ops
+  mode: inline
+  include:
+    - SKILL.md
+  maxBytes: 32768
+  enabled: true
+---
+apiVersion: nexus.ai/v1
+kind: Skill
+metadata:
+  name: data-analysis
+spec:
+  path: ./skills/data-analysis
+  mode: inline
+  include:
+    - SKILL.md
+  maxBytes: 32768
+  enabled: true

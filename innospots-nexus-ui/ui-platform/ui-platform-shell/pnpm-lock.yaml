@@ -899,7 +899,7 @@ packages:
     engines: {node: '>=22.19.0'}
 
   '@innospots/ui-platform-app@file:../ui-platform-app/innospots-ui-platform-app-0.1.0.tgz':
-    resolution: {integrity: sha512-2G71DY9yu+8MiFCll9jl63EgFfbj2iONqo0LxvNmQcLYBNpQYKVk6CbgRNs2KrDive0rLQUYSQ8cPMbXGZRclQ==, tarball: file:../ui-platform-app/innospots-ui-platform-app-0.1.0.tgz}
+    resolution: {integrity: sha512-2oGJU8vPZx2qI2cGlPQ5lJ1IQC41m7XBGbj8EfBKEFFp/l9O7o6Ic8bjBJN9NcEOksSf23upfVF5nePtgQ3FZQ==, tarball: file:../ui-platform-app/innospots-ui-platform-app-0.1.0.tgz}
     version: 0.1.0
     peerDependencies:
       '@pactor-app/core': 1.72.0

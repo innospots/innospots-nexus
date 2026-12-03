@@ -9,6 +9,7 @@ import {
   ACCESS_TOKEN_COOKIE,
   LEGACY_DEMO_SESSION_COOKIE,
   PLATFORM_LOGIN_COOKIE,
+  PLATFORM_TENANT_COOKIE,
 } from "@/backend/auth/accounts";
 
 import { jsonResponse, serializeCookie, withCookies } from "./http";
@@ -23,6 +24,8 @@ type NexusEnvelope<T> = {
 type AuthTokenVo = {
   accessToken?: string;
   refreshToken?: string;
+  tenantId?: string;
+  tenantMemberId?: string;
 };
 
 function isSuccess(envelope: NexusEnvelope<unknown>): boolean {
@@ -112,6 +115,7 @@ export async function platformLogin(request: Request): Promise<Response> {
     data: tokenPayload,
   });
   const secure = isProduction();
+  const tenantId = tokenPayload?.tenantId?.trim();
   return withCookies(response, [
     serializeCookie(ACCESS_TOKEN_COOKIE, accessToken, {
       httpOnly: true,
@@ -123,6 +127,14 @@ export async function platformLogin(request: Request): Promise<Response> {
       sameSite: "lax",
       secure,
     }),
+    // 平台身份登录（IDENTITY）没有租户；此时清空租户 cookie，
+    // 让 AI SDK 退化为单租户目录布局。
+    serializeCookie(PLATFORM_TENANT_COOKIE, tenantId ?? "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure,
+      ...(tenantId ? {} : { maxAge: 0 }),
+    }),
   ]);
 }
 
@@ -131,7 +143,7 @@ export function platformLogout(request: Request): Response {
   const response = jsonResponse(request, { ok: true });
   return withCookies(
     response,
-    [LEGACY_DEMO_SESSION_COOKIE, ACCESS_TOKEN_COOKIE, PLATFORM_LOGIN_COOKIE].map(
+    [LEGACY_DEMO_SESSION_COOKIE, ACCESS_TOKEN_COOKIE, PLATFORM_LOGIN_COOKIE, PLATFORM_TENANT_COOKIE].map(
       (name) =>
         serializeCookie(name, "", {
           httpOnly: true,
