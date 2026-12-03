@@ -1,11 +1,15 @@
 package com.innospots.nexus.sample.platform.console.announcement.service;
 
+import java.util.List;
+
 import lombok.RequiredArgsConstructor;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 
+import com.innospots.nexus.sample.platform.core.announcement.converter.AnnouncementConverter;
 import com.innospots.nexus.sample.platform.core.announcement.dao.AnnouncementDao;
 import com.innospots.nexus.sample.platform.core.announcement.domain.entity.AnnouncementEntity;
+import com.innospots.nexus.sample.platform.core.announcement.domain.enums.AnnouncementStatus;
 import com.innospots.nexus.sample.platform.core.announcement.domain.request.AnnouncementCreateRequest;
 import com.innospots.nexus.sample.platform.core.announcement.domain.vo.AnnouncementVo;
 import com.innospots.nexus.sample.platform.core.announcement.service.AnnouncementService;
@@ -23,17 +27,36 @@ public class ConsoleAnnouncementService {
     private final AnnouncementDao announcementDao;
 
     /**
-     * 列出全部公告（含草稿），按标题升序。
+     * 列出全部公告（含草稿），按状态与标题排序，已发布在前。
      *
      * @return 公告概要列表
      */
-    public java.util.List<AnnouncementVo> listAll() {
+    public List<AnnouncementVo> listAll() {
         return announcementDao.selectList(
                         Wrappers.<AnnouncementEntity>lambdaQuery()
+                                .orderByAsc(AnnouncementEntity::getStatus)
                                 .orderByAsc(AnnouncementEntity::getTitle))
                 .stream()
-                .map(entity -> new AnnouncementVo(
-                        entity.getAnnouncementId(), entity.getTitle(), entity.getStatus()))
+                .map(AnnouncementConverter::toVo)
+                .toList();
+    }
+
+    /**
+     * 按状态筛选公告。
+     *
+     * @param status 状态；为空时返回全部
+     * @return 公告概要列表
+     */
+    public List<AnnouncementVo> listByStatus(AnnouncementStatus status) {
+        if (status == null) {
+            return listAll();
+        }
+        return announcementDao.selectList(
+                        Wrappers.<AnnouncementEntity>lambdaQuery()
+                                .eq(AnnouncementEntity::getStatus, status)
+                                .orderByAsc(AnnouncementEntity::getTitle))
+                .stream()
+                .map(AnnouncementConverter::toVo)
                 .toList();
     }
 

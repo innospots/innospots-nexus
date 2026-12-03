@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 
+import com.innospots.nexus.sample.platform.core.announcement.converter.AnnouncementConverter;
 import com.innospots.nexus.sample.platform.core.announcement.dao.AnnouncementDao;
 import com.innospots.nexus.sample.platform.core.announcement.domain.entity.AnnouncementEntity;
 import com.innospots.nexus.sample.platform.core.announcement.domain.enums.AnnouncementStatus;
@@ -23,17 +24,17 @@ public class InboundAnnouncementQueryService {
     private final AnnouncementDao announcementDao;
 
     /**
-     * 列出已发布公告。
+     * 列出已发布公告，按标题排序。
      *
      * @return 公告概要列表
      */
     public List<AnnouncementVo> listPublished() {
         return announcementDao.selectList(
                         Wrappers.<AnnouncementEntity>lambdaQuery()
-                                .eq(AnnouncementEntity::getStatus, AnnouncementStatus.PUBLISHED))
+                                .eq(AnnouncementEntity::getStatus, AnnouncementStatus.PUBLISHED)
+                                .orderByAsc(AnnouncementEntity::getTitle))
                 .stream()
-                .map(entity -> new AnnouncementVo(
-                        entity.getAnnouncementId(), entity.getTitle(), entity.getStatus()))
+                .map(AnnouncementConverter::toVo)
                 .toList();
     }
 }

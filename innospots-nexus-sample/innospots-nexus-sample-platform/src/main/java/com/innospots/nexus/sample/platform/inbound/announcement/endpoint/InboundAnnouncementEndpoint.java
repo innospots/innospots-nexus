@@ -1,14 +1,12 @@
 package com.innospots.nexus.sample.platform.inbound.announcement.endpoint;
 
-import java.util.List;
-
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 
 import com.innospots.nexus.base.domain.response.R;
-import com.innospots.nexus.sample.platform.core.announcement.domain.vo.AnnouncementVo;
+import com.innospots.nexus.sample.platform.core.announcement.domain.vo.AnnouncementListVo;
 
 /**
  * 对外公告只读 API。
@@ -23,8 +21,8 @@ public interface InboundAnnouncementEndpoint {
     /**
      * 返回已发布公告列表。
      *
-     * @return 公告列表
+     * @return 公告列表视图
      */
     @GET
-    R<List<AnnouncementVo>> listPublished();
+    R<AnnouncementListVo> listPublished();
 }

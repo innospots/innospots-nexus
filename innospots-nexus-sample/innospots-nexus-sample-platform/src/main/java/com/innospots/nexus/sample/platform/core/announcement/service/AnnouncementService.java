@@ -2,6 +2,7 @@ package com.innospots.nexus.sample.platform.core.announcement.service;
 
 import lombok.RequiredArgsConstructor;
 
+import com.innospots.nexus.sample.platform.core.announcement.converter.AnnouncementConverter;
 import com.innospots.nexus.sample.platform.core.announcement.domain.request.AnnouncementCreateRequest;
 import com.innospots.nexus.sample.platform.core.announcement.domain.vo.AnnouncementVo;
 import com.innospots.nexus.sample.platform.core.announcement.operator.AnnouncementOperator;
@@ -29,6 +30,6 @@ public class AnnouncementService {
         if (publish) {
             entity = announcementOperator.markPublished(entity.getAnnouncementId());
         }
-        return new AnnouncementVo(entity.getAnnouncementId(), entity.getTitle(), entity.getStatus());
+        return AnnouncementConverter.toVo(entity);
     }
 }

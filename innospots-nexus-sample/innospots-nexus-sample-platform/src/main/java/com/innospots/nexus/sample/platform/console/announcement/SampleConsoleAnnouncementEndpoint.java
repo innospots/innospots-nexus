@@ -1,10 +1,9 @@
 package com.innospots.nexus.sample.platform.console.announcement;
 
-import java.util.List;
-
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import lombok.RequiredArgsConstructor;
 
@@ -15,7 +14,9 @@ import com.innospots.nexus.core.endpoint.grant.EndpointModule;
 import com.innospots.nexus.sample.platform.SamplePlatformConstant;
 import com.innospots.nexus.sample.platform.console.announcement.endpoint.ConsoleAnnouncementEndpoint;
 import com.innospots.nexus.sample.platform.console.announcement.service.ConsoleAnnouncementService;
+import com.innospots.nexus.sample.platform.core.announcement.domain.enums.AnnouncementStatus;
 import com.innospots.nexus.sample.platform.core.announcement.domain.request.AnnouncementCreateRequest;
+import com.innospots.nexus.sample.platform.core.announcement.domain.vo.AnnouncementListVo;
 import com.innospots.nexus.sample.platform.core.announcement.domain.vo.AnnouncementVo;
 
 /**
@@ -37,8 +38,8 @@ public class SampleConsoleAnnouncementEndpoint implements ConsoleAnnouncementEnd
     private final ConsoleAnnouncementService consoleAnnouncementService;
 
     @Override
-    public R<List<AnnouncementVo>> list() {
-        return R.ok(consoleAnnouncementService.listAll());
+    public R<AnnouncementListVo> list(@QueryParam("status") AnnouncementStatus status) {
+        return R.ok(AnnouncementListVo.of(consoleAnnouncementService.listByStatus(status)));
     }
 
     @Override
