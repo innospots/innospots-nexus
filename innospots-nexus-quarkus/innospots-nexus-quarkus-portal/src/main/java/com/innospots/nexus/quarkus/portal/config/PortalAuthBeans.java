@@ -1,9 +1,15 @@
 package com.innospots.nexus.quarkus.portal.config;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 
+import io.quarkus.arc.Unremovable;
+
+import com.innospots.nexus.console.user.profile.api.CurrentUserProfileProvider;
+import com.innospots.nexus.portal.user.adapter.PortalCurrentUserProfileProvider;
+import com.innospots.nexus.portal.user.endpoint.TenantUserProfileEndpoint;
 import com.innospots.nexus.console.auth.service.AuthTokenPairIssuer;
 import com.innospots.nexus.console.auth.service.LoginCaptchaGate;
 import com.innospots.nexus.console.auth.service.TokenIssuer;
@@ -199,5 +205,18 @@ public class PortalAuthBeans {
             PortalUserDao portalUserDao,
             PortalUserOauthIdentityDao portalUserOauthIdentityDao) {
         return new PortalUserOauthOperator(portalUserDao, portalUserOauthIdentityDao);
+    }
+
+    @Produces
+    @Singleton
+    CurrentUserProfileProvider portalCurrentUserProfileProvider(PortalUserDao portalUserDao) {
+        return new PortalCurrentUserProfileProvider(portalUserDao);
+    }
+
+    @Produces
+    @Dependent
+    @Unremovable
+    TenantUserProfileEndpoint tenantUserProfileEndpoint(CurrentUserProfileProvider provider) {
+        return new TenantUserProfileEndpoint(provider);
     }
 }

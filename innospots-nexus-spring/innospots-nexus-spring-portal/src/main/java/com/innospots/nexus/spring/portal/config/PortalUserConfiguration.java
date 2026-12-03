@@ -14,6 +14,9 @@ import com.innospots.nexus.console.user.portal.dao.PortalUserOauthIdentityDao;
 import com.innospots.nexus.console.user.portal.operator.PortalUserOauthOperator;
 import com.innospots.nexus.console.user.portal.service.PortalPasswordService;
 import com.innospots.nexus.console.user.portal.service.PortalUserService;
+import com.innospots.nexus.console.user.profile.api.CurrentUserProfileProvider;
+import com.innospots.nexus.portal.user.adapter.PortalCurrentUserProfileProvider;
+import com.innospots.nexus.portal.user.endpoint.TenantUserProfileEndpoint;
 import com.innospots.nexus.portal.auth.adapter.PortalUserDirectory;
 
 /**
@@ -93,5 +96,29 @@ public class PortalUserConfiguration {
             PortalUserDao portalUserDao,
             PortalUserOauthIdentityDao portalUserOauthIdentityDao) {
         return new PortalUserOauthOperator(portalUserDao, portalUserOauthIdentityDao);
+    }
+
+    /**
+     * 租户域当前用户档案提供者。
+     *
+     * @param portalUserDao 平台用户 DAO
+     * @return 档案提供者
+     */
+    @Bean
+    CurrentUserProfileProvider portalCurrentUserProfileProvider(PortalUserDao portalUserDao) {
+        return new PortalCurrentUserProfileProvider(portalUserDao);
+    }
+
+    /**
+     * 租户域当前用户档案 REST 资源。
+     *
+     * @param currentUserProfileProvider 档案提供者
+     * @return 档案端点
+     */
+    @Bean
+    @Lazy
+    TenantUserProfileEndpoint tenantUserProfileEndpoint(
+            CurrentUserProfileProvider currentUserProfileProvider) {
+        return new TenantUserProfileEndpoint(currentUserProfileProvider);
     }
 }

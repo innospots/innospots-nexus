@@ -41,6 +41,9 @@ public final class PlatformConstant {
     /** 运营管理平台用户：{@value} */
     public static final String USERS_PATH = API_PREFIX + "/users";
 
+    /** 当前登录用户自己的档案：{@value} */
+    public static final String USER_PROFILE_PATH = API_PREFIX + "/user/profile";
+
     /** 运营管理平台角色：{@value} */
     public static final String ROLES_PATH = API_PREFIX + "/roles";
 

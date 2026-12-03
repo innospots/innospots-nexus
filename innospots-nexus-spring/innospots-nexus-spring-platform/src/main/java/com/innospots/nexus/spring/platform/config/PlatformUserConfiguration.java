@@ -10,6 +10,8 @@ import com.innospots.nexus.console.role.dao.RoleBindingDao;
 import com.innospots.nexus.console.role.dao.RoleDao;
 import com.innospots.nexus.console.user.admin.dao.AdminUserDao;
 import com.innospots.nexus.platform.user.endpoint.PlatformAdminUserEndpoint;
+import com.innospots.nexus.platform.user.endpoint.PlatformUserProfileEndpoint;
+import com.innospots.nexus.platform.user.adapter.PlatformCurrentUserProfileProvider;
 import com.innospots.nexus.console.user.admin.operator.AdminUserOperator;
 import com.innospots.nexus.console.user.admin.service.AdminUserService;
 import com.innospots.nexus.console.user.admin.support.AdminUserRoleProvisioner;
@@ -47,5 +49,17 @@ public class PlatformUserConfiguration {
     @Lazy
     PlatformAdminUserEndpoint platformUserEndpoint(AdminUserService platformUserService) {
         return new PlatformAdminUserEndpoint(platformUserService);
+    }
+
+    @Bean
+    PlatformCurrentUserProfileProvider platformCurrentUserProfileProvider(AdminUserDao platformUserDao) {
+        return new PlatformCurrentUserProfileProvider(platformUserDao);
+    }
+
+    @Bean
+    @Lazy
+    PlatformUserProfileEndpoint platformUserProfileEndpoint(
+            PlatformCurrentUserProfileProvider platformCurrentUserProfileProvider) {
+        return new PlatformUserProfileEndpoint(platformCurrentUserProfileProvider);
     }
 }

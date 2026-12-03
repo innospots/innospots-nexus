@@ -40,6 +40,10 @@ import com.innospots.nexus.platform.organization.service.PlatformTenantService;
 import com.innospots.nexus.console.user.admin.endpoint.AdminUserEndpoint;
 import com.innospots.nexus.platform.user.endpoint.PlatformAdminUserEndpoint;
 import com.innospots.nexus.console.user.admin.service.AdminUserService;
+import com.innospots.nexus.console.user.admin.dao.AdminUserDao;
+import com.innospots.nexus.console.user.profile.endpoint.UserProfileEndpoint;
+import com.innospots.nexus.platform.user.adapter.PlatformCurrentUserProfileProvider;
+import com.innospots.nexus.platform.user.endpoint.PlatformUserProfileEndpoint;
 
 /**
  * 运营管理平台 REST 资源生产者。
@@ -117,6 +121,20 @@ public class PlatformResourceProducers {
     @Unremovable
     AdminUserEndpoint platformUserEndpoint() {
         return new PlatformAdminUserEndpoint(platformUserService);
+    }
+
+    @Produces
+    @Dependent
+    @Unremovable
+    UserProfileEndpoint platformUserProfileEndpoint(PlatformCurrentUserProfileProvider provider) {
+        return new PlatformUserProfileEndpoint(provider);
+    }
+
+    @Produces
+    @Dependent
+    @Unremovable
+    PlatformCurrentUserProfileProvider platformCurrentUserProfileProvider(AdminUserDao adminUserDao) {
+        return new PlatformCurrentUserProfileProvider(adminUserDao);
     }
 
     @Produces
