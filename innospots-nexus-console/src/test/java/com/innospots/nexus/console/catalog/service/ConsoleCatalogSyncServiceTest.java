@@ -172,7 +172,7 @@ class ConsoleCatalogSyncServiceTest {
     }
 
     @Test
-    void syncUpdatesChangedRowsAndDisablesRowsNoLongerContributed() {
+    void syncUpdatesChangedRowsAndKeepsRowsNoLongerContributedEnabled() {
         ConsoleContributeNode module = ConsoleContributeNode.module(
                 "demo",
                 1,
@@ -192,14 +192,16 @@ class ConsoleCatalogSyncServiceTest {
 
         assertThat(result.createdResources()).as("new menu row").isEqualTo(1);
         assertThat(result.updatedResources()).as("changed module row").isEqualTo(1);
-        assertThat(result.disabledResources()).as("module removed from contributions").isEqualTo(1);
+        assertThat(result.disabledResources())
+                .as("missing rows are warned only, not auto-disabled")
+                .isZero();
 
         assertThat(changed.getDisplayName()).isNotEqualTo("stale");
         assertThat(changed.getSortOrder()).isEqualTo(1);
         assertThat(changed.getStatus()).isEqualTo(BasicStatus.ENABLED.name());
-        assertThat(missing.getStatus()).isEqualTo(BasicStatus.DISABLED.name());
+        assertThat(missing.getStatus()).isEqualTo(BasicStatus.ENABLED.name());
 
-        verify(dao, times(2)).updateById(any(ConsoleCatalogResourceEntity.class));
+        verify(dao, times(1)).updateById(any(ConsoleCatalogResourceEntity.class));
     }
 
     @Test

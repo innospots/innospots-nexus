@@ -7,6 +7,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.innospots.nexus.base.domain.enums.BasicStatus;
 import com.innospots.nexus.base.i18n.I18nObject;
 import com.innospots.nexus.base.json.Jsons;
@@ -27,6 +30,8 @@ import com.innospots.nexus.core.plugin.contribution.console.ConsolePluginContrib
  * 将已激活 console@2 贡献同步为宿主级目录索引（仅 MODULE / MENU）。
  */
 public final class ConsoleCatalogSyncService {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ConsoleCatalogSyncService.class);
 
     private final ConsoleCatalogResourceDao resourceDao;
     private final ConsoleContributionCatalog contributionCatalog;
@@ -65,8 +70,11 @@ public final class ConsoleCatalogSyncService {
             }
         }
 
-        int disabled = disableMissing(existing, activeKeys);
-        return new CatalogSyncResult(created, updated, disabled);
+        // 不再禁用当前插件集合里缺失的目录资源：admin / portal 共用同一个库时，
+        // 任何一个进程启动都只会看到自己加载的插件，不能因此把另一个进程的
+        // 权限资源置为 DISABLED。缺失项只做告警，保留原状态，交由运维人工清理。
+        warnMissing(existing, activeKeys);
+        return new CatalogSyncResult(created, updated, 0);
     }
 
     private List<ResourceDefinition> discover() {
@@ -209,20 +217,33 @@ public final class ConsoleCatalogSyncService {
                 || !BasicStatus.ENABLED.name().equals(entity.getStatus());
     }
 
-    private int disableMissing(
+    /**
+     * 提示当前插件集合里缺失、但库里仍启用的目录资源。
+     *
+     * <p>这里刻意不修改状态：admin / portal 是两个独立应用，共用同一个目录表时
+     * 各自只能看到自己加载的插件。若把“本进程没加载”误判成“插件被删除”，
+     * 会把另一个应用的权限资源禁用，导致其启动或授权校验失败。</p>
+     *
+     * @param existing    库中已有目录资源
+     * @param activeKeys  当前进程实际加载到的资源键
+     */
+    private void warnMissing(
             Map<String, ConsoleCatalogResourceEntity> existing,
             Set<String> activeKeys
     ) {
-        int disabled = 0;
-        for (ConsoleCatalogResourceEntity entity : existing.values()) {
-            if (!activeKeys.contains(entity.getResourceKey())
-                    && BasicStatus.ENABLED.name().equals(entity.getStatus())) {
-                entity.setStatus(BasicStatus.DISABLED.name());
-                resourceDao.updateById(entity);
-                disabled++;
-            }
+        List<String> missing = existing.values().stream()
+                .filter(entity -> !activeKeys.contains(entity.getResourceKey()))
+                .filter(entity -> BasicStatus.ENABLED.name().equals(entity.getStatus()))
+                .map(entity -> entity.getResourceKey() + "@" + entity.getOwnerPluginId())
+                .sorted()
+                .toList();
+        if (!missing.isEmpty()) {
+            LOGGER.warn(
+                    "Catalog sync found {} enabled resource(s) not contributed by the current "
+                            + "plugin set; keep them enabled (no auto-disable): {}",
+                    missing.size(),
+                    missing);
         }
-        return disabled;
     }
 
     private String resourceId(
